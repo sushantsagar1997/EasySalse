@@ -1,0 +1,10 @@
+node_modules/
+# Live cafe data, certificates and private keys. Never commit these: the repository is public.
+/data/
+/data-demo/
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+.env

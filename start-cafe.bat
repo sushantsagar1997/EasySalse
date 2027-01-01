@@ -1,0 +1,20 @@
+@echo off
+title Cafe POS - keep this window open
+cd /d "%~dp0"
+where node >nul 2>nul
+if errorlevel 1 (
+  echo Node.js is not installed. Get the LTS version from https://nodejs.org and run this again.
+  pause
+  exit /b 1
+)
+if not exist node_modules (
+  echo First start: downloading parts. This needs internet once.
+  call npm ci --omit=dev
+  if errorlevel 1 (
+    echo The download failed. Check the internet connection and run this again.
+    pause
+    exit /b 1
+  )
+)
+node server/index.js %*
+pause
