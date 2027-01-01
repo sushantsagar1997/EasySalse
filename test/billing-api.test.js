@@ -184,6 +184,70 @@ test('cancelling an unpaid bill tells the kitchen to stop', async (t) => {
   assert.deepEqual(refunded.kitchen.unsent, []);
 });
 
+test('emptying a bill after the kitchen was told still needs an owner to cancel it', async (t) => {
+  const { owner, cashier, ok, item, order } = await startCafe(t);
+  for (const tellKitchenAgain of [false, true]) {
+    let bill = await order();
+    ok(await cashier.post(`/bills/${bill.id}/kitchen`));
+    bill = ok(await cashier.post(`/bills/${bill.id}/items`, { menuItemId: item.id, quantity: 0, version: bill.version })).bill;
+    if (tellKitchenAgain) ok(await cashier.post(`/bills/${bill.id}/kitchen`));
+    assert.equal((await cashier.post(`/bills/${bill.id}/cancel`)).status, 400, 'a reason is needed');
+    const asked = ok(await cashier.post(`/bills/${bill.id}/cancel`, { reason: 'Guest left' }));
+    assert.equal(asked.approval, 'pending');
+    assert.equal(asked.bill.status, 'open');
+    assert.match(asked.bill.pending[0].summary, /emptied after an order was sent to the kitchen/);
+    ok(await owner.post(`/approvals/${asked.bill.pending[0].id}/approve`));
+    assert.equal(ok(await cashier.get(`/bills/${bill.id}`)).bill.status, 'cancelled');
+  }
+});
+
+test('an emptied bill the kitchen never saw is cancelled without an owner', async (t) => {
+  const { cashier, ok, item, order } = await startCafe(t);
+  const bill = await order();
+  ok(await cashier.post(`/bills/${bill.id}/items`, { menuItemId: item.id, quantity: 0, version: bill.version }));
+  const done = ok(await cashier.post(`/bills/${bill.id}/cancel`));
+  assert.equal(done.approval, 'approved');
+  assert.equal(done.bill.status, 'cancelled');
+});
+
+test('a percent discount approved on a small bill needs a fresh approval once the bill grows', async (t) => {
+  const { owner, cashier, ok, item, order, pay } = await startCafe(t);
+  let bill = await order(1);
+  const approve = async () => {
+    const asked = ok(await cashier.post(`/bills/${bill.id}/discount`,
+      { type: 'percent', value: 5000, reason: 'Food came late', version: bill.version }));
+    assert.equal(asked.approval, 'pending');
+    ok(await owner.post(`/approvals/${asked.bill.pending[0].id}/approve`));
+    bill = ok(await cashier.get(`/bills/${bill.id}`)).bill;
+  };
+  const set = (quantity) => cashier.post(`/bills/${bill.id}/items`, { menuItemId: item.id, quantity, version: bill.version });
+  await approve();
+  assert.equal(bill.discount_paise, 9000);
+  const grown = await set(20);
+  assert.equal(grown.status, 409);
+  assert.match(grown.body.error, /approved for a smaller bill/);
+
+  bill = ok(await cashier.post(`/bills/${bill.id}/discount/remove`, { version: bill.version })).bill;
+  bill = ok(await set(20)).bill;
+  assert.equal(bill.total_paise, 360000);
+  await approve();
+  assert.equal(bill.discount_paise, 180000);
+  // Taking items off and putting them back stays inside what the owner agreed to.
+  bill = ok(await set(10)).bill;
+  bill = ok(await set(20)).bill;
+  assert.equal((await pay(bill)).total_paise, 180000);
+});
+
+test('a discount request is refused if the bill grew before the owner decided', async (t) => {
+  const { owner, cashier, ok, item, order } = await startCafe(t);
+  const bill = await order(1);
+  const asked = ok(await cashier.post(`/bills/${bill.id}/discount`,
+    { type: 'percent', value: 5000, reason: 'Food came late', version: bill.version }));
+  ok(await cashier.post(`/bills/${bill.id}/items`, { menuItemId: item.id, quantity: 20, version: bill.version }));
+  assert.equal((await owner.post(`/approvals/${asked.bill.pending[0].id}/approve`)).status, 409);
+  assert.equal(ok(await cashier.get(`/bills/${bill.id}`)).bill.discount_paise, 0);
+});
+
 test('a bill after midnight counts toward the evening before', async (t) => {
   const { owner, ok, order, pay, db } = await startCafe(t);
   const bill = await pay(await order());

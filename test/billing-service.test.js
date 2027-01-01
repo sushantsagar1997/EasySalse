@@ -11,7 +11,9 @@ const OWNER = { id: 2, name: 'Test owner', role: 'owner' };
 function setup(overrides = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(readFileSync(new URL('../server/migrations/100_billing.sql', import.meta.url), 'utf8'));
+  for (const file of ['100_billing', '101_kitchen_tickets', '102_discount_approved_gross']) {
+    db.exec(readFileSync(new URL(`../server/migrations/${file}.sql`, import.meta.url), 'utf8'));
+  }
   db.exec(`INSERT INTO menu_categories (id, name) VALUES (1, 'Coffee');
     INSERT INTO menu_items (id, category_id, name, price_paise) VALUES
       (1, 1, 'Cappuccino', 18000), (2, 1, 'Cold coffee', 21050);
@@ -151,6 +153,22 @@ test('an approved discount does not cover a later, larger one', () => {
   billing.applyDiscount(OWNER, bill.id, { type: 'percent', value: 2000, reason: 'Apology' }, { approved: true });
   assert.throws(() => billing.applyDiscount(CASHIER, bill.id, { type: 'percent', value: 3000, reason: 'More' }),
     /owner approval/);
+});
+
+test('an approved rupee discount stays valid as the bill grows', () => {
+  const { billing, order } = setup();
+  let bill = order(1, 1);
+  bill = billing.applyDiscount(OWNER, bill.id, { type: 'amount', value: 9000, reason: 'Apology' }, { approved: true });
+  bill = billing.setItem(CASHIER, bill.id, { menuItemId: 1, quantity: 3, version: bill.version });
+  assert.equal(bill.discount_paise, 9000);
+});
+
+test('a percent discount within the limit follows the bill as it grows', () => {
+  const { billing, order } = setup();
+  let bill = order(1, 1);
+  bill = billing.applyDiscount(CASHIER, bill.id, { type: 'percent', value: 1000, reason: 'Guest' });
+  bill = billing.setItem(CASHIER, bill.id, { menuItemId: 1, quantity: 20, version: bill.version });
+  assert.equal(bill.discount_paise, 36000);
 });
 
 test('a second device with an old copy is refused', () => {

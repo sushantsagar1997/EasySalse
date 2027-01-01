@@ -93,8 +93,14 @@ export default {
     const person = ({ requestedBy }) => requestedBy;
     approvals.register('bill.discount', {
       label: 'Discount above the limit', requestPermission: 'bills.use',
-      apply: ({ approval, payload, approvedBy }) => billing.applyDiscount(approvedBy, Number(approval.entityId),
-        { ...payload, reason: approval.reason }, { approved: true }),
+      apply({ approval, payload, approvedBy }) {
+        const id = Number(approval.entityId);
+        // A percent of a bigger bill is a bigger discount than the one asked for.
+        if (payload.type === 'percent' && billing.getBill(id).gross_paise > payload.grossPaise) {
+          throw conflict('This bill has grown since the request. Please reject it and ask the cashier to request again.');
+        }
+        return billing.applyDiscount(approvedBy, id, { ...payload, reason: approval.reason }, { approved: true });
+      },
     });
     approvals.register('bill.refund', {
       label: 'Refund', requestPermission: 'bills.use',
@@ -201,13 +207,13 @@ export default {
     api.post('/:id/discount', 'bills.use', (req) => transaction(() => {
       const id = billId(req);
       const { type, value, version } = req.body ?? {};
-      billing.openBill(id, version);
+      const { gross_paise: grossPaise } = billing.openBill(id, version);
       if (!billing.needsDiscountApproval(id, { type, value })) {
         billing.applyDiscount(req.user, id, req.body);
         return { ...view(id), approval: 'approved' };
       }
       const size = type === 'percent' ? `${value / 100}%` : `Rs ${(value / 100).toFixed(2)}`;
-      return ask(req, id, 'bill.discount', { type, value }, `${size} discount on ${billing.named(id)}`);
+      return ask(req, id, 'bill.discount', { type, value, grossPaise }, `${size} discount on ${billing.named(id)}`);
     }));
     api.post('/:id/refund', 'bills.use', (req) => transaction(() => {
       const id = billId(req);
@@ -224,7 +230,7 @@ export default {
       }
       const bill = billing.getBill(id);
       return ask(req, id, 'bill.cancel', { status: bill.status, totalPaise: bill.total_paise },
-        `Cancel ${billing.named(id)}, Rs ${(bill.total_paise / 100).toFixed(2)}`);
+        `Cancel ${billing.named(id)}, Rs ${(bill.total_paise / 100).toFixed(2)}${bill.items.length ? '' : ', emptied after an order was sent to the kitchen'}`);
     }));
   },
 };

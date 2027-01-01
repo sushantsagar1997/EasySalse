@@ -39,6 +39,7 @@ the app. Billing adds to them and does not define its own.
 | `discount_type`, `discount_value` | `percent` (hundredths of a percent) or `amount` (paise) |
 | `discount_paise`, `discount_reason` | The discount worked out, and why |
 | `discount_approved_bp` | Highest discount an owner approved on this bill |
+| `discount_approved_gross_paise` | `gross_paise` when the owner approved it |
 | `tax_mode`, `tax_rate_bp` | GST setting copied when the bill is opened |
 | `taxable_paise`, `cgst_paise`, `sgst_paise` | Tax, held separately |
 | `round_off_paise` | Rounding to the nearest rupee **[Guess]** |
@@ -87,11 +88,13 @@ the rest Due.
 
 **Discounts** up to the cashier limit, 10% of the bill for cashiers and managers, apply at once with a
 reason. Above it, the bill waits for an owner. The limit is checked again when items change,
-so removing items cannot turn a small discount into a large one.
+so removing items cannot turn a small discount into a large one. An owner's approval of a percent
+discount covers the bill at the size they approved. To add more, remove the discount, add the
+items and ask again.
 
-**Cancelling.** An empty open bill can be cancelled directly. Any other bill needs owner
-approval and a reason. A bill is never deleted. A completed bill keeps its number. Money
-already received is recorded as refunds in the same step.
+**Cancelling.** An empty open bill that never had a kitchen ticket can be cancelled directly. Any
+other bill needs owner approval and a reason. A bill is never deleted. A completed bill keeps its
+number. Money already received is recorded as refunds in the same step.
 
 **Refunds** always need owner approval and a reason, and cannot exceed what was received.
 

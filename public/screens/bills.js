@@ -297,7 +297,7 @@ export default async function show(root) {
   });
 
   const cancel = (bill) => {
-    const empty = bill.status === 'open' && !bill.items.length;
+    const empty = bill.status === 'open' && !bill.items.length && !bill.kitchen.tickets.length;
     return ask({
       title: 'Cancel this bill?',
       note: empty ? 'The bill is kept and marked as cancelled.'
