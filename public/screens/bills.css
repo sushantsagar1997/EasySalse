@@ -53,6 +53,7 @@
 
 .billing .receipt-page { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
 .billing .receipt { box-sizing: border-box; width: 72mm; padding: 3mm; background: #fff; color: #000; font: 12px/1.45 "Courier New", monospace; box-shadow: 0 1px 6px rgb(0 0 0 / .25); }
+.billing .receipt.paper-58 { width: 48mm; padding: 2mm 1mm; font-size: 11px; }
 .billing .receipt h2, .billing .receipt h3 { margin: 0 0 1mm; text-align: center; }
 .billing .receipt h2 { font-size: 16px; }
 .billing .receipt h3 { margin-top: 2mm; font-size: 13px; }
@@ -74,9 +75,12 @@
 }
 @media print {
   @page { margin: 0; } /* The paper size comes from the printer's own settings. */
-  body:has(.receipt) * { visibility: hidden; }
-  body:has(.receipt) .receipt, body:has(.receipt) .receipt * { visibility: visible; }
-  body:has(.receipt) .receipt { position: absolute; inset: 0 auto auto 0; margin: 0 4mm; box-shadow: none; }
+  /* Removed, not just hidden, so the printer does not feed blank paper after the receipt. */
+  body:has(.receipt) :is(#app > :not(main), #toast, .no-print) { display: none; }
+  body:has(.receipt), body:has(.receipt) main { margin: 0; padding: 0; background: #fff; }
+  .billing .receipt-page { display: block; }
+  .billing .receipt { margin: 0 4mm; box-shadow: none; }
+  .billing .receipt.paper-58 { margin: 0 5mm; }
 }
 @media (max-width: 1000px) {
   .billing .order-bill .line { flex-wrap: wrap; }

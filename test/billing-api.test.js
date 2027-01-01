@@ -131,6 +131,16 @@ test('no GST is charged until an owner turns it on', async (t) => {
   assert.equal(bill.total_paise, bill.gross_paise);
 });
 
+test('an owner chooses the receipt paper width', async (t) => {
+  const { owner, cashier, ok, order } = await startCafe(t);
+  const bill = await order();
+  const paper = async () => ok(await cashier.get(`/bills/${bill.id}/receipt`)).cafe.paper;
+  assert.equal(await paper(), '80');
+  ok(await owner.put('/settings/receipt_paper', { value: '58' }));
+  assert.equal(await paper(), '58');
+  assert.equal((await owner.put('/settings/receipt_paper', { value: '72' })).status, 400);
+});
+
 test('a bill after midnight counts toward the evening before', async (t) => {
   const { owner, ok, order, pay, db } = await startCafe(t);
   const bill = await pay(await order());

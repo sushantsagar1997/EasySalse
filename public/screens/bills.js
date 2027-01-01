@@ -342,7 +342,7 @@ export default async function show(root) {
     const drawn = draw(
       h('div', { class: 'billing-head no-print' }, back(), h('h1', {}, bill.bill_no ?? `Bill #${bill.id}`)),
       h('div', { class: 'receipt-page' },
-        h('article', { class: 'receipt' },
+        h('article', { class: `receipt paper-${cafe.paper}` },
           h('h2', {}, cafe.name), text(cafe.address), text(cafe.phone && `Phone: ${cafe.phone}`),
           hasTax || cafe.gstin ? text(cafe.gstin ? `GSTIN: ${cafe.gstin}` : 'GSTIN: not set') : null,
           h('h3', {}, title), text(TAX_NOTE[bill.tax_mode], 'small'),
