@@ -1,7 +1,7 @@
 import { addSampleMenu } from '../billing/sample-menu.js';
 import { createBillingService } from '../billing/service.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
-import { businessDay } from '../lib/time.js';
+import { createBusinessDay } from '../lib/business-day.js';
 import { date, text } from '../lib/validate.js';
 
 const textSetting = (label, max, options = {}) => ({
@@ -10,11 +10,14 @@ const textSetting = (label, max, options = {}) => ({
 });
 
 const TAX_MODES = [
+  { value: 'none', label: 'No GST charged' },
   { value: 'exclusive', label: 'GST added on top of menu prices' },
   { value: 'inclusive', label: 'GST already in menu prices' },
   { value: 'composition', label: 'Composition scheme (Bill of Supply)' },
-  { value: 'none', label: 'Not registered for GST' },
 ];
+
+const DAY_ENDS = [{ value: '0', label: 'Midnight' },
+  ...[1, 2, 3, 4, 5, 6].map((hour) => ({ value: String(hour), label: `${hour} AM` }))];
 
 /** Counter billing: table map, bills, payments, refunds and receipts. See docs/billing.md. */
 export default {
@@ -25,18 +28,27 @@ export default {
   settings: {
     gst_mode: {
       label: 'GST on bills', type: 'choice', options: TAX_MODES,
-      default: 'exclusive', // GUESS: depends on how the cafe is registered.
-      help: 'A guess until an owner confirms it with the accountant. Applies to bills opened after the change.',
+      default: 'none', // The owner said GST is not charged. Not registered or composition scheme is still open.
+      help: 'If the cafe is in the composition scheme, choose that, because the receipt needs its own wording. Applies to bills opened after the change.',
       check: (value) => {
         if (!TAX_MODES.some((mode) => mode.value === value)) throw badRequest('Choose one of the GST options.');
         return value;
       },
     },
     gst_rate_percent: {
-      label: 'GST rate (%)', type: 'number', default: 5, // GUESS: the usual rate for a standalone cafe.
-      help: 'Split equally into CGST and SGST.',
+      label: 'GST rate (%)', type: 'number', default: 5, // Used only when GST is charged.
+      help: 'Used only when GST is charged. Split equally into CGST and SGST.',
       check: (value) => {
         if (typeof value !== 'number' || !(value >= 0 && value <= 28)) throw badRequest('The GST rate must be between 0 and 28.');
+        return value;
+      },
+    },
+    day_ends_hour: {
+      label: 'Business day ends at', type: 'choice', options: DAY_ENDS,
+      default: '4', // GUESS: the cafe bills after midnight, but the closing time is not known yet.
+      help: 'Bills after midnight and before this time count toward the evening before. 4 AM is a guess until an owner confirms it. Changing it also regroups past sales.',
+      check: (value) => {
+        if (!DAY_ENDS.some((time) => time.value === value)) throw badRequest('Choose one of the times.');
         return value;
       },
     },
@@ -95,6 +107,7 @@ export default {
 
   routes(api, ctx) {
     const { db, transaction, settings, approvals } = ctx;
+    const businessDay = createBusinessDay(settings);
     const billing = serviceFor(ctx);
 
     const billId = (req) => {
@@ -130,7 +143,7 @@ export default {
       discountLimitPercent: settings.get('cashier_discount_limit_percent'),
     }));
     api.get('/', 'bills.use', (req) => {
-      const day = req.query.day === undefined ? businessDay() : date(req.query.day, 'Day');
+      const day = req.query.day === undefined ? businessDay.day() : date(req.query.day, 'Day');
       return { day, bills: billing.billsOn(day) };
     });
     api.get('/:id', 'bills.use', (req) => view(billId(req)));
@@ -193,7 +206,7 @@ export default {
 
 function serviceFor({ db, history, settings }) {
   return createBillingService({
-    db, history,
+    db, history, dayRange: createBusinessDay(settings).range,
     settings: () => ({
       discountLimitBp: Math.round(settings.get('cashier_discount_limit_percent') * 100),
       taxMode: settings.get('gst_mode'),

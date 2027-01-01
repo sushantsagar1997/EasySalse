@@ -22,7 +22,7 @@ function text(value, name, { required = false, max = 200 } = {}) {
 
 // history.record is the app's history log. A person is the logged-in user: { id, name, role }.
 // settings() returns { discountLimitBp, taxMode, taxRateBp, billPrefix }.
-export function createBillingService({ db, history, settings, now = () => new Date() }) {
+export function createBillingService({ db, history, settings, dayRange = indiaDayRange, now = () => new Date() }) {
   const log = ({ billId, ...entry }) =>
     history.record({ ...entry, entityType: 'bill', entityId: billId });
   const named = (id) => {
@@ -382,9 +382,9 @@ export function createBillingService({ db, history, settings, now = () => new Da
     ...b, due_paise: b.status === 'completed' ? b.total_paise - b.paid_paise : 0,
   });
 
-  // Bills opened, completed or cancelled on an India-time day.
+  // Bills opened, completed or cancelled on a business day.
   function billsOn(day) {
-    const [from, to] = indiaDayRange(day);
+    const [from, to] = dayRange(day);
     return db.prepare(`${SUMMARY} WHERE COALESCE(b.completed_at, b.cancelled_at, b.created_at) >= ?
       AND COALESCE(b.completed_at, b.cancelled_at, b.created_at) < ? ORDER BY b.id DESC`)
       .all(from, to).map(withDue);

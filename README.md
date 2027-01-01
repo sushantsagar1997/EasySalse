@@ -31,7 +31,7 @@ On Mac or Linux: `npm ci`, then `npm start` or `npm run demo`.
 ## Set up billing
 
 1. Log in as an owner and open **Menu and tables** to add your items, prices and tables.
-2. Open **Settings** to choose the GST option and fill in the GSTIN, address and phone for the receipt.
+2. Open **Settings** to choose the GST option and fill in the address and phone for the receipt. No GST is charged unless you change it.
 3. Take a test bill and print it. In the print window, choose the receipt printer and its 80 mm paper.
 
 [How billing works](docs/billing.md) explains the rules and the data.
@@ -66,13 +66,11 @@ The data is in `cafe-pos-data` in your Windows user folder, not in the code fold
 | Guess | Where to change it |
 | --- | --- |
 | A Windows laptop stays on in the cafe as the server | This page |
-| 5% GST is added on top of menu prices. Confirm the registration type with your accountant | Settings screen |
-| Card is accepted, along with Cash, UPI, Swiggy Dineout, District and Easydiner | `server/migrations/100_billing.sql` |
+| No GST is charged because the cafe is not registered. If it is in the composition scheme, choose that, because the receipt needs its own wording | Settings screen |
+| The business day ends at 4 AM, so later bills count toward the next day | Settings screen |
 | Totals are rounded to the nearest rupee | `server/billing/calc.js` |
 | Leaving an amount due needs the customer's name and phone number | `server/billing/service.js` |
 | Receipts are for 80 mm paper and print from the browser. No printer has been tested | `public/screens/bills.css` |
-| Managers have the same discount limit as cashiers | `server/modules/bills.js` |
-| Cashiers can give up to 10% discount without approval | Settings screen |
 | "Up to 3 owners" means at most three active owner logins, each on any number of devices | `server/modules/users.js` |
 | Managers see staff phone numbers but cannot edit staff | `server/modules/staff.js` |
 | An owner's own action needs a reason but no second owner | `server/approvals.js` |

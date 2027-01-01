@@ -10,7 +10,9 @@ the app. Billing adds to them and does not define its own.
 ## Conventions
 
 - Money is whole paise in an integer, in columns ending `_paise`.
-- Times are UTC. The business day and the financial year use India time (`Asia/Kolkata`).
+- Times are UTC. The financial year uses the India-time calendar date. The business day
+  also uses India time, but ends at 4 AM **[Guess]**, so a bill at 1 AM counts toward the
+  evening before. `server/lib/business-day.js` works it out from a setting.
 - Every change to a bill and its history entry are saved together, or neither is.
 
 ## Tables
@@ -77,7 +79,7 @@ Due stays completed and shows on the Due list until later payments cover it. Com
 Due needs a customer name and phone number **[Guess]**. Part payment is one payment now with
 the rest Due.
 
-**Discounts** up to the cashier limit, 10% of the bill **[Guess]**, apply at once with a
+**Discounts** up to the cashier limit, 10% of the bill for cashiers and managers, apply at once with a
 reason. Above it, the bill waits for an owner. The limit is checked again when items change,
 so removing items cannot turn a small discount into a large one.
 
@@ -90,7 +92,8 @@ already received is recorded as refunds in the same step.
 **Bill numbers** run in order, restart each financial year (1 April) and look like
 `VB/26-27/000123`. That is 15 characters; GST rules allow at most 16.
 
-**GST** has four settings. The first is the default **[Guess]**.
+**GST** has four settings. The default is `none`, because the owner said GST is
+not charged. Whether the cafe is unregistered or in the composition scheme is still open.
 
 | `tax_mode` | On the bill | Receipt title |
 | --- | --- | --- |
@@ -99,12 +102,12 @@ already received is recorded as refunds in the same step.
 | `composition` | No tax charged | Bill of Supply, with the required composition wording |
 | `none` | No tax | Receipt |
 
-**Payment methods:** Cash, UPI, Card **[Guess]**, Swiggy Dineout, District and Easydiner.
-Card is included because the dashboard reports it, although section 3 does not list it.
+**Payment methods:** Cash, UPI, Card, Swiggy Dineout, District and Easydiner.
+Card is included because the owner confirmed it, although section 3 does not list it.
 
 ## Reading sales from this model
 
-- Sales: `bills` with `status = 'completed'`, on the India-time day of `completed_at`.
+- Sales: `bills` with `status = 'completed'`, on the business day of `completed_at`.
 - Gross is `gross_paise`, less contained tax when `tax_mode = 'inclusive'`. Net before refunds
   is `taxable_paise`.
 - Refund value without tax is `amount_paise - tax_paise`, on the day of `refunded_at`.
@@ -134,8 +137,7 @@ the dashboard. Expenses, attendance and the chat helper are separate pieces of w
 
 ## To confirm with the owner before real use
 
-1. GST registration type, and the GSTIN and address to print
-2. Cashier discount limit
-3. Whether Card is accepted
-4. Receipt layout, paper width and printer model
-5. Real menu, prices and tables
+1. Whether the cafe is not registered for GST or is in the composition scheme
+2. What time the cafe closes, so the business day ends after it
+3. Receipt layout, paper width and printer model
+4. Real menu, prices and tables
