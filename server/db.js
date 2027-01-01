@@ -43,11 +43,12 @@ export function transaction(db, fn) {
   }
 }
 
+export const migrationNames = () => fs.readdirSync(MIGRATIONS_DIR).filter((name) => /^\d{3}_.+\.sql$/.test(name)).sort();
+
 function migrate(db) {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT');
   const applied = new Set(db.prepare('SELECT name FROM schema_migrations').all().map((row) => row.name));
-  const files = fs.readdirSync(MIGRATIONS_DIR).filter((name) => /^\d{3}_.+\.sql$/.test(name)).sort();
-  for (const name of files) {
+  for (const name of migrationNames()) {
     if (applied.has(name)) continue;
     const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, name), 'utf8');
     transaction(db, () => {

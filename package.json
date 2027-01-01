@@ -11,6 +11,7 @@
     "start": "node server/index.js",
     "demo": "node server/index.js --demo",
     "reset-password": "node server/cli/reset-password.js",
+    "restore-backup": "node server/cli/restore-backup.js",
     "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {

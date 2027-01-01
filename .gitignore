@@ -3,6 +3,7 @@ node_modules/
 /data/
 /data-demo/
 *.db
+*.db.partial*
 *.db-wal
 *.db-shm
 *.pem
