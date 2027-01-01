@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp } from './helpers.js';
+
+async function startCafe(t) {
+  const app = await startApp(t);
+  const owner = await app.as('owner');
+  const cashier = await app.as('cashier');
+  await owner.post('/menu/items', { category: 'Coffee', name: 'Cappuccino', pricePaise: 18000 });
+  await owner.post('/menu/tables', { label: 'T1', seats: 2 });
+  const ok = ({ status, body }) => { assert.equal(status, 200, body.error); return body; };
+  const { categories } = ok(await cashier.get('/bills/menu'));
+  const item = categories[0].items[0];
+  const [table] = ok(await cashier.get('/bills/tables')).tables;
+  const order = async (quantity = 2) => {
+    const { bill } = ok(await cashier.post('/bills', { tableId: table.id }));
+    return ok(await cashier.post(`/bills/${bill.id}/items`, { menuItemId: item.id, quantity, version: bill.version })).bill;
+  };
+  const pay = async (bill) => ok(await cashier.post(`/bills/${bill.id}/complete`, {
+    version: bill.version, payments: [{ methodCode: 'cash', amountPaise: bill.total_paise }],
+  })).bill;
+  const status = async () => ok(await cashier.get('/bills/tables')).tables[0].status;
+  return { ...app, owner, cashier, ok, item, table, order, pay, status };
+}
+
+test('a cashier takes a bill from table to receipt', async (t) => {
+  const { cashier, ok, table, order, pay, status } = await startCafe(t);
+  assert.equal(await status(), 'free');
+  const bill = await order();
+  assert.equal(await status(), 'busy');
+  const done = await pay(bill);
+  assert.equal(await status(), 'completed');
+  const receipt = ok(await cashier.get(`/bills/${done.id}/receipt`));
+  assert.equal(receipt.cafe.name, 'Cafe Vanabella');
+  assert.match(receipt.bill.bill_no, /^VB\/\d\d-\d\d\/000001$/);
+  assert.equal(receipt.bill.total_paise, 37800);
+  ok(await cashier.post(`/bills/tables/${table.id}/clear`));
+  assert.equal(await status(), 'free');
+  assert.equal(ok(await cashier.get('/bills')).bills.length, 1);
+});
+
+test('a discount above the limit waits for an owner and holds the payment', async (t) => {
+  const { owner, cashier, ok, order } = await startCafe(t);
+  let bill = await order();
+  const send = (value) => cashier.post(`/bills/${bill.id}/discount`,
+    { type: 'percent', value, reason: 'Food came late', version: bill.version });
+  const small = ok(await send(1000));
+  assert.equal(small.approval, 'approved');
+  bill = small.bill;
+  const big = ok(await send(2000));
+  assert.equal(big.approval, 'pending');
+  assert.equal(big.bill.discount_paise, 3600, 'the earlier discount stays until an owner decides');
+  assert.equal((await send(2500)).status, 409);
+  const early = await cashier.post(`/bills/${bill.id}/complete`, { version: bill.version, payments: [] });
+  assert.match(early.body.error, /waiting for an owner/);
+  assert.equal((await cashier.post(`/approvals/${big.bill.pending[0].id}/approve`)).status, 403);
+  ok(await owner.post(`/approvals/${big.bill.pending[0].id}/approve`));
+  const { bill: after } = ok(await cashier.get(`/bills/${bill.id}`));
+  assert.equal(after.discount_paise, 7200);
+  assert.deepEqual(after.pending, []);
+});
+
+test('a refund by a cashier changes nothing until an owner approves', async (t) => {
+  const { owner, cashier, ok, order, pay } = await startCafe(t);
+  const bill = await pay(await order());
+  assert.equal((await cashier.post(`/bills/${bill.id}/refund`, { methodCode: 'cash', amountPaise: 5000 })).status, 400);
+  const asked = ok(await cashier.post(`/bills/${bill.id}/refund`, { methodCode: 'cash', amountPaise: 5000, reason: 'Cold food' }));
+  assert.equal(asked.bill.refunded_paise, 0);
+  ok(await owner.post(`/approvals/${asked.bill.pending[0].id}/approve`));
+  const { bill: after } = ok(await owner.get(`/bills/${bill.id}`));
+  assert.equal(after.refunded_paise, 5000);
+  assert.notEqual(after.refunds[0].requested_by, after.refunds[0].approved_by);
+});
+
+test('a cancel request is refused if the bill was paid in the meantime', async (t) => {
+  const { owner, cashier, ok, order, pay } = await startCafe(t);
+  const bill = await order();
+  const asked = ok(await cashier.post(`/bills/${bill.id}/cancel`, { reason: 'Guest left' }));
+  assert.equal(asked.bill.status, 'open');
+  await pay(bill);
+  const decision = await owner.post(`/approvals/${asked.bill.pending[0].id}/approve`);
+  assert.equal(decision.status, 409);
+  const { bill: after } = ok(await owner.get(`/bills/${bill.id}`));
+  assert.equal(after.status, 'completed');
+  assert.equal(after.pending.length, 1, 'the request is still there for the owner to reject');
+});
+
+test('an owner cancels a paid bill at once and it is kept', async (t) => {
+  const { owner, ok, order, pay, db } = await startCafe(t);
+  const bill = await pay(await order());
+  const { bill: after } = ok(await owner.post(`/bills/${bill.id}/cancel`, { reason: 'Billed twice' }));
+  assert.equal(after.status, 'cancelled');
+  assert.equal(after.refunded_paise, 37800);
+  assert.equal(ok(await owner.get('/bills')).bills[0].bill_no, bill.bill_no);
+  const entry = db.prepare("SELECT * FROM history WHERE action = 'bill.cancel'").get();
+  assert.equal(entry.reason, 'Billed twice');
+});
+
+test('menu prices change only through an owner', async (t) => {
+  const { as, owner, cashier, ok, item } = await startCafe(t);
+  const manager = await as('manager');
+  const change = { pricePaise: 20000, reason: 'Milk costs more' };
+  assert.equal((await cashier.post(`/menu/items/${item.id}/price`, change)).status, 403);
+  assert.equal((await manager.post('/menu/items', { category: 'Coffee', name: 'Latte', pricePaise: 1 })).status, 403);
+  assert.equal(ok(await manager.post(`/menu/items/${item.id}/price`, change)).approval, 'pending');
+  const price = async () => ok(await cashier.get('/bills/menu')).categories[0].items[0].price_paise;
+  assert.equal(await price(), 18000);
+  const [request] = ok(await owner.get('/approvals?status=pending')).approvals;
+  ok(await owner.post(`/approvals/${request.id}/approve`));
+  assert.equal(await price(), 20000);
+});
+
+test('the GST setting applies to bills opened after it changes', async (t) => {
+  const { owner, ok, order } = await startCafe(t);
+  assert.equal((await owner.put('/settings/gst_mode', { value: 'vat' })).status, 400);
+  ok(await owner.put('/settings/gst_mode', { value: 'composition' }));
+  const bill = await order();
+  assert.equal(bill.total_paise, 36000);
+  assert.equal(bill.tax_mode, 'composition');
+});
+
+test('billing needs a login', async (t) => {
+  const { client } = await startApp(t);
+  for (const path of ['/bills', '/bills/tables', '/bills/menu', '/menu']) {
+    assert.equal((await client().get(path)).status, 401, path);
+  }
+});
+
+test('demo mode has a made-up menu and tables', async (t) => {
+  const { as } = await startApp(t, { demo: true });
+  const cashier = await as('cashier');
+  assert.ok((await cashier.get('/bills/menu')).body.categories.length >= 4);
+  assert.ok((await cashier.get('/bills/tables')).body.tables.length >= 6);
+});
