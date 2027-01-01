@@ -31,5 +31,7 @@ export async function seedDemo(ctx) {
     approvals.submit({
       user: users.cashier, action: 'practice.discount', summary: 'Practice: 20% discount on table 4', reason: 'Regular customer, food came late',
     });
+    // Each feature adds its own made-up data. `users` is { owner, manager, cashier }.
+    for (const module of ctx.modules) module.demo?.(ctx, users);
   });
 }

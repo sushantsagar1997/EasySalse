@@ -3,6 +3,8 @@ import { badRequest } from './lib/errors.js';
 
 /**
  * Settings are declared in code with a label, a default and a check, and only changed values are stored.
+ * type is 'text', 'number' or 'choice'. A choice also has options: [{ value, label }]. `optional: true` lets the
+ * form send an empty text. `check(value)` returns the value to save or throws badRequest.
  * `shared: true` sends the value to every logged-in screen. Everything else is for owners only.
  */
 export function createSettings(db, history) {
@@ -22,7 +24,8 @@ export function createSettings(db, history) {
     },
     get,
     list: () => [...definitions].map(([key, d]) => ({
-      key, label: d.label, help: d.help ?? null, type: d.type, value: get(key), isDefault: get(key) === d.default,
+      key, label: d.label, help: d.help ?? null, type: d.type, options: d.options ?? null,
+      optional: d.optional ?? false, value: get(key), isDefault: get(key) === d.default,
     })),
     shared: () => Object.fromEntries([...definitions].filter(([, d]) => d.shared).map(([key]) => [key, get(key)])),
     set(user, key, value) {
