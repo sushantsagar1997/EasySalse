@@ -8,7 +8,7 @@ import { boolean, integer, text } from '../lib/validate.js';
 export default {
   name: 'menu',
   permissions: { 'menu.manage': ['owner'], 'menu.view': ['owner', 'manager'] },
-  screens: [{ id: 'menu', title: 'Menu and tables', permission: 'menu.view', script: '/screens/menu.js', order: 700 }],
+  screens: [{ id: 'menu', title: 'Menu and tables', permission: 'menu.view', script: '/screens/menu.js', style: '/screens/bills.css', order: 700 }],
 
   setup({ db, approvals, history }) {
     approvals.register('menu.price', {

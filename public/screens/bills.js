@@ -1,5 +1,5 @@
 import { api, h, money, toast } from '/lib.js';
-import { ask, button, busy, field, loadStyles } from '/screens/billing-ui.js';
+import { ask, field, press, problem, sent, toPaise } from '/screens/billing-ui.js';
 
 const STATUS = { free: 'Free', busy: 'Busy', completed: 'Completed', open: 'Open', cancelled: 'Cancelled' };
 const TAX_NOTE = {
@@ -9,10 +9,8 @@ const time = (iso) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asi
 const dateTime = (iso) => new Date(iso).toLocaleString('en-IN', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
 });
-const toPaise = (rupees) => Math.round(Number(rupees) * 100);
 
 export default async function show(root) {
-  await loadStyles('/screens/bills.css');
   const view = h('div', { class: 'billing' });
   root.append(view);
   const setup = await api.get('/bills/menu');
@@ -21,9 +19,11 @@ export default async function show(root) {
   let search = '';
   let stopped = false;
   let turn = 0;
+  let queue = Promise.resolve(); // Item taps, saved one after another so quick taps all count.
 
   // Only the latest screen asked for is drawn, so a slow reply cannot replace a newer one.
-  function open(screen, ...args) {
+  async function open(screen, ...args) {
+    await queue;
     clearInterval(timer);
     timer = null;
     turn += 1;
@@ -32,10 +32,10 @@ export default async function show(root) {
       if (stopped || mine !== turn) return false;
       view.replaceChildren(...nodes);
       return true;
-    }, ...args).catch((error) => toast(error.message, 'error'));
+    }, ...args).catch(problem);
   }
 
-  const back = (label = 'Back to tables') => button(label, () => open(tables), 'quiet');
+  const back = (label = 'Back to tables') => press(label, () => open(tables), '');
 
   // ---------- Table map ----------
 
@@ -52,11 +52,11 @@ export default async function show(root) {
     const areas = [...new Set(list.map((t) => t.area))];
     const others = openBills.filter((b) => b.table_id === null);
     return [
-      h('header', { class: 'billing-head' },
+      h('div', { class: 'billing-head' },
         h('h1', {}, 'Tables'),
-        button('New takeaway bill', () => create({}), 'primary'),
-        button('New event bill', () => create({ saleType: 'event' })),
-        button('All bills', () => open(bills))),
+        press('New takeaway bill', () => create({}), 'primary'),
+        press('New event bill', () => create({ saleType: 'event' })),
+        press('All bills', () => open(bills))),
       h('ul', { class: 'legend' }, ...['free', 'busy', 'completed'].map((s) =>
         h('li', { class: `key ${s}` }, `${STATUS[s]} ${list.filter((t) => t.status === s).length}`))),
       list.length ? null : h('p', {}, 'No tables yet. An owner can add them under Menu and tables.'),
@@ -84,10 +84,15 @@ export default async function show(root) {
       h('span', {}, bill ? `${money(bill.total_paise)} · ${time(bill.created_at)}` : `${table.seats} seats`));
   }
 
-  const create = (input) => busy(async () => {
-    const { bill } = await api.post('/bills', input);
-    await open(edit, bill.id);
-  });
+  const create = async (input) => {
+    try {
+      const { bill } = await api.post('/bills', input);
+      await open(edit, bill.id);
+    } catch (error) {
+      problem(error);
+      await open(tables);
+    }
+  };
 
   const go = (bill) => open(bill.status === 'open' ? edit : receipt, bill.id);
 
@@ -97,7 +102,7 @@ export default async function show(root) {
       h('strong', {}, bill.bill_no ?? `Open bill #${bill.id}`),
       h('span', {}, `${place} · ${time(bill.completed_at ?? bill.created_at)}${bill.customer_name ? ` · ${bill.customer_name}` : ''}`),
       h('span', {}, money(bill.total_paise)),
-      h('span', { class: `badge ${bill.status}` }, bill.due_paise > 0 ? `Due ${money(bill.due_paise)}` : STATUS[bill.status]));
+      h('span', { class: `bill-badge ${bill.due_paise > 0 ? 'due' : bill.status}` }, bill.due_paise > 0 ? `Due ${money(bill.due_paise)}` : STATUS[bill.status]));
   }
 
   // ---------- All bills of a day ----------
@@ -107,7 +112,7 @@ export default async function show(root) {
     const picker = h('input', { type: 'date', value: data.day });
     picker.addEventListener('change', () => picker.value && open(bills, picker.value));
     draw(
-      h('header', { class: 'billing-head' }, back(), h('h1', {}, 'Bills'), field('Day', picker)),
+      h('div', { class: 'billing-head' }, back(), h('h1', {}, 'Bills'), field('Day', picker)),
       data.bills.length ? h('div', { class: 'bill-list' }, ...data.bills.map(billRow)) : h('p', {}, 'No bills on this day.'),
     );
   }
@@ -117,41 +122,63 @@ export default async function show(root) {
   async function edit(draw, id) {
     const { bill } = await api.get(`/bills/${id}`);
     if (bill.status !== 'open') return open(receipt, id);
-    drawEdit(draw, bill);
+    search = '';
+    if (drawEdit(draw, bill)) watchRequests(bill.id, () => current.pending, edit);
   }
 
+  // Redraws the bill once an owner has decided on something it was waiting for.
+  function watchRequests(id, pending, screen) {
+    timer = setInterval(async () => {
+      if (!pending().length || document.querySelector('dialog[open]')) return;
+      const { bill } = await api.get(`/bills/${id}`, { background: true }).catch(() => ({}));
+      if (bill && bill.pending.length < pending().length) open(screen, id);
+    }, 5_000);
+  }
+
+  let current = null; // The open bill as last saved.
+
   function drawEdit(draw, bill) {
+    current = bill;
     const refresh = (next) => drawEdit(draw, next);
-    const send = (path, body) => busy(async () => {
-      try {
-        const result = await api.post(`/bills/${bill.id}/${path}`, { ...body, version: bill.version });
-        refresh(result.bill);
-        if (result.approval === 'pending') toast('Sent to an owner for approval.');
-      } catch (error) {
-        toast(error.message, 'error');
-        const latest = await api.get(`/bills/${bill.id}`);
-        if (latest.bill.status === 'open') refresh(latest.bill);
-        else open(receipt, bill.id);
-      }
-    });
-    const setQuantity = (menuItemId, quantity) => send('items', { menuItemId, quantity });
+    const reload = async () => {
+      const latest = await api.get(`/bills/${bill.id}`);
+      if (latest.bill.status === 'open') refresh(latest.bill);
+      else open(receipt, bill.id);
+    };
+    const send = async (path, body, done = 'Saved.') => {
+      const result = await api.post(`/bills/${bill.id}/${path}`, { ...body, version: bill.version });
+      refresh(result.bill);
+      sent(result.approval, done);
+    };
+    const add = (menuItemId, step) => {
+      queue = queue.then(async () => {
+        const quantity = (current.items.find((i) => i.menu_item_id === menuItemId)?.quantity ?? 0) + step;
+        if (quantity < 0) return;
+        const result = await api.post(`/bills/${bill.id}/items`, { menuItemId, quantity, version: current.version });
+        current = result.bill;
+        refresh(current);
+      }).catch(async (error) => {
+        problem(error);
+        await reload().catch(() => {});
+      });
+    };
     const quantityOf = (itemId) => bill.items.find((i) => i.menu_item_id === itemId)?.quantity ?? 0;
 
     const results = h('div', { class: 'menu-items' });
     const tabs = h('div', { class: 'menu-tabs' });
     const drawMenu = () => {
-      const current = setup.categories.find((c) => c.id === category) ?? setup.categories[0];
+      const shown = setup.categories.find((c) => c.id === category) ?? setup.categories[0];
       const found = search
         ? setup.categories.flatMap((c) => c.items).filter((i) => i.name.toLowerCase().includes(search.toLowerCase()))
-        : current?.items ?? [];
-      tabs.replaceChildren(...setup.categories.map((c) => button(c.name, () => {
+        : shown?.items ?? [];
+      tabs.replaceChildren(...setup.categories.map((c) => press(c.name, () => {
         category = c.id;
         search = '';
         searchBox.value = '';
         drawMenu();
-      }, !search && c === current ? 'tab selected' : 'tab')));
+      }, !search && c === shown ? 'tab selected' : 'tab')));
       results.replaceChildren(...found.map((item) => h('button', {
-        type: 'button', class: 'menu-item', onclick: () => setQuantity(item.id, quantityOf(item.id) + 1),
+        type: 'button', class: 'menu-item', onclick: () => add(item.id, 1),
       }, h('strong', {}, item.name), h('span', {}, money(item.price_paise)),
       quantityOf(item.id) ? h('span', { class: 'count' }, `${quantityOf(item.id)} on bill`) : null)));
       if (!found.length) results.append(h('p', {}, search ? 'Nothing found.' : 'The menu is empty. An owner can add items under Menu and tables.'));
@@ -161,10 +188,10 @@ export default async function show(root) {
     drawMenu();
 
     const waitingDiscount = bill.pending.some((p) => p.action === 'bill.discount');
-    draw(
-      h('header', { class: 'billing-head' }, back(),
+    return draw(
+      h('div', { class: 'billing-head' }, back(),
         h('h1', {}, bill.table_label ?? (bill.sale_type === 'event' ? 'Event bill' : 'Takeaway')),
-        button('Cancel bill', () => cancel(bill), 'danger')),
+        press('Cancel bill', () => cancel(bill), 'stop')),
       h('div', { class: 'order' },
         h('section', { class: 'order-menu' }, searchBox, tabs, results),
         h('section', { class: 'order-bill' },
@@ -172,19 +199,19 @@ export default async function show(root) {
           bill.items.length ? null : h('p', { class: 'empty' }, 'Tap menu items to add them.'),
           ...bill.items.map((line) => h('div', { class: 'line' },
             h('span', { class: 'line-name' }, line.item_name),
-            button('−', () => setQuantity(line.menu_item_id, line.quantity - 1), 'step', `One less ${line.item_name}`),
+            press('−', () => add(line.menu_item_id, -1), 'step', `One less ${line.item_name}`),
             h('span', { class: 'line-count' }, String(line.quantity)),
-            button('+', () => setQuantity(line.menu_item_id, line.quantity + 1), 'step', `One more ${line.item_name}`),
+            press('+', () => add(line.menu_item_id, 1), 'step', `One more ${line.item_name}`),
             h('span', { class: 'line-total' }, money(line.line_paise)))),
           totals(bill),
           h('div', { class: 'row' },
-            button(bill.discount_paise ? 'Change discount' : 'Discount', () => discount(bill, send), ''),
-            bill.discount_paise ? button('Remove discount', () => send('discount/remove', {}), '') : null,
-            button(bill.customer_name || bill.guest_count ? 'Edit guest details' : 'Guest details', () => details(bill, send), '')),
+            press(bill.discount_paise ? 'Change discount' : 'Discount', () => discount(bill, send), ''),
+            bill.discount_paise ? press('Remove discount', () => send('discount/remove', {}), '') : null,
+            press(bill.customer_name || bill.guest_count ? 'Edit guest details' : 'Guest details', () => details(bill, send), '')),
           bill.customer_name || bill.guest_count
-            ? h('p', { class: 'small' }, [bill.customer_name, bill.customer_phone, bill.guest_count && `${bill.guest_count} guests`].filter(Boolean).join(' · ')) : null,
+            ? h('p', { class: 'muted' }, [bill.customer_name, bill.customer_phone, bill.guest_count && `${bill.guest_count} guests`].filter(Boolean).join(' · ')) : null,
           (() => {
-            const pay = button(`Take payment ${money(bill.total_paise)}`, () => open(payment, bill.id), 'primary big');
+            const pay = press(`Take payment ${money(bill.total_paise)}`, () => open(payment, bill.id), 'primary wide');
             pay.disabled = !bill.items.length || waitingDiscount;
             return pay;
           })()),
@@ -210,20 +237,19 @@ export default async function show(root) {
     note: `Up to ${setup.discountLimitPercent}% applies at once. Anything above that goes to an owner.`,
     fields: [
       { name: 'type', label: 'Discount in', options: [['percent', 'Percent'], ['amount', 'Rupees']] },
-      { name: 'value', label: 'How much', type: 'number', min: '0.01', step: '0.01', required: true },
-      { name: 'reason', label: 'Reason', required: true },
+      { name: 'value', label: 'How much', type: 'number', min: '0.01', step: '0.01' },
+      { name: 'reason', label: 'Reason' },
     ],
     action: 'Give discount',
-    run: (v) => send('discount', { type: v.type, value: toPaise(v.value), reason: v.reason }),
+    run: (v) => send('discount', { type: v.type, value: toPaise(v.value), reason: v.reason }, 'Discount given.'),
   });
 
   const details = (bill, send) => ask({
     title: 'Guest details',
-    note: 'All of these are optional.',
     fields: [
-      { name: 'guests', label: 'Number of guests', type: 'number', min: '1', step: '1', value: bill.guest_count ?? '' },
-      { name: 'name', label: 'Customer name', value: bill.customer_name ?? '' },
-      { name: 'phone', label: 'Phone number', type: 'tel', value: bill.customer_phone ?? '' },
+      { name: 'guests', label: 'Number of guests', type: 'number', min: '1', step: '1', required: false, value: bill.guest_count ?? '' },
+      { name: 'name', label: 'Customer name', required: false, value: bill.customer_name ?? '' },
+      { name: 'phone', label: 'Phone number', type: 'tel', required: false, value: bill.customer_phone ?? '' },
     ],
     action: 'Save',
     run: (v) => send('details', { guestCount: v.guests ? Number(v.guests) : null, customerName: v.name, customerPhone: v.phone }),
@@ -237,11 +263,11 @@ export default async function show(root) {
         : 'An owner must agree. The bill is kept and marked as cancelled, and any money taken is recorded as refunded.',
       fields: [{ name: 'reason', label: 'Reason', required: !empty }],
       action: 'Cancel bill',
-      run: (v) => busy(async () => {
+      run: async (v) => {
         const { approval } = await api.post(`/bills/${bill.id}/cancel`, { reason: v.reason });
-        toast(approval === 'pending' ? 'Sent to an owner for approval.' : 'Bill cancelled.');
+        sent(approval, 'Bill cancelled.');
         await open(approval === 'pending' ? (bill.status === 'open' ? edit : receipt) : tables, bill.id);
-      }),
+      },
     });
   };
 
@@ -259,47 +285,46 @@ export default async function show(root) {
       const amount = h('input', { type: 'number', min: '0.01', step: '0.01', inputmode: 'decimal', value: (left / 100).toFixed(2) });
       const add = (method) => {
         const paise = toPaise(amount.value);
-        if (!(paise > 0) || paise > left) return toast(`Enter an amount up to ${money(left)}.`, 'error');
+        if (!(paise > 0) || paise > left) return toast(`Enter an amount up to ${money(left)}.`, { error: true });
         taken.push({ methodCode: method.code, label: method.label, amountPaise: paise });
         drawPayment();
       };
-      const finish = (allowDue) => busy(async () => {
+      const finish = async (allowDue) => {
         const payments = taken.map(({ methodCode, amountPaise }) => ({ methodCode, amountPaise }));
         await api.post(`/bills/${id}/${collecting ? 'collect' : 'complete'}`, { payments, allowDue, version: bill.version });
         await open(receipt, id);
-      });
+      };
       const leaveDue = () => ask({
         title: `Leave ${money(left)} due?`,
         note: 'The customer name and phone number are needed to collect it later.',
         fields: [
-          { name: 'name', label: 'Customer name', value: bill.customer_name ?? '', required: true },
-          { name: 'phone', label: 'Phone number', type: 'tel', value: bill.customer_phone ?? '', required: true },
+          { name: 'name', label: 'Customer name', value: bill.customer_name ?? '' },
+          { name: 'phone', label: 'Phone number', type: 'tel', value: bill.customer_phone ?? '' },
         ],
         action: 'Complete with amount due',
         run: async (v) => {
-          const saved = await busy(() => api.post(`/bills/${id}/details`, {
+          const saved = await api.post(`/bills/${id}/details`, {
             guestCount: bill.guest_count, customerName: v.name, customerPhone: v.phone, version: bill.version,
-          }));
-          if (!saved) return;
+          });
           Object.assign(bill, saved.bill);
           await finish(true);
         },
       });
       draw(
-        h('header', { class: 'billing-head' },
-          button('Back to bill', () => open(collecting ? receipt : edit, id), 'quiet'),
+        h('div', { class: 'billing-head' },
+          press('Back to bill', () => open(collecting ? receipt : edit, id), ''),
           h('h1', {}, collecting ? `Collect due on ${bill.bill_no}` : 'Payment')),
         h('div', { class: 'payment' },
           h('p', { class: 'left' }, left ? `To pay: ${money(left)}` : 'Fully paid'),
           ...taken.map((p, i) => h('div', { class: 'line' },
             h('span', { class: 'line-name' }, p.label), h('span', { class: 'line-total' }, money(p.amountPaise)),
-            button('Remove', () => { taken.splice(i, 1); drawPayment(); }))),
+            press('Remove', () => { taken.splice(i, 1); drawPayment(); }))),
           left ? field('Amount (Rs)', amount) : null,
-          left ? h('p', { class: 'small' }, 'Tap how it was paid. For a split bill, change the amount first and add each part.') : null,
-          left ? h('div', { class: 'methods' }, ...setup.methods.map((m) => button(m.label, () => add(m), 'method'))) : null,
-          left && !collecting ? button('Leave the rest as Due', leaveDue) : null,
+          left ? h('p', { class: 'muted' }, 'Tap how it was paid. For a split bill, change the amount first and add each part.') : null,
+          left ? h('div', { class: 'methods' }, ...setup.methods.map((m) => press(m.label, () => add(m), 'method'))) : null,
+          left && !collecting ? press('Leave the rest as Due', leaveDue) : null,
           left === 0 || (collecting && taken.length)
-            ? button(collecting ? 'Save payment' : 'Complete bill', () => finish(false), 'primary big') : null),
+            ? press(collecting ? 'Save payment' : 'Complete bill', () => finish(false), 'primary wide') : null),
       );
     };
     drawPayment();
@@ -314,8 +339,8 @@ export default async function show(root) {
     const title = { composition: 'Bill of Supply', none: 'Receipt' }[bill.tax_mode] ?? 'Tax Invoice';
     const text = (value, cls = '') => value ? h('p', { class: cls }, value) : null;
     const seated = bill.table_id && bill.status === 'completed' && !bill.table_cleared_at;
-    draw(
-      h('header', { class: 'billing-head no-print' }, back(), h('h1', {}, bill.bill_no ?? `Bill #${bill.id}`)),
+    const drawn = draw(
+      h('div', { class: 'billing-head no-print' }, back(), h('h1', {}, bill.bill_no ?? `Bill #${bill.id}`)),
       h('div', { class: 'receipt-page' },
         h('article', { class: 'receipt' },
           h('h2', {}, cafe.name), text(cafe.address), text(cafe.phone && `Phone: ${cafe.phone}`),
@@ -336,32 +361,33 @@ export default async function show(root) {
         h('div', { class: 'receipt-actions no-print' },
           ...bill.pending.map((p) => h('p', { class: 'notice' }, `Waiting for an owner: ${p.summary}`)),
           bill.cancel_reason ? h('p', { class: 'notice' }, `Cancelled: ${bill.cancel_reason}`) : null,
-          button('Print receipt', () => window.print(), 'primary big'),
-          bill.due_paise > 0 ? button(`Collect ${money(bill.due_paise)} due`, () => open(payment, id), 'big') : null,
-          seated ? button('Table is free now', () => busy(async () => {
+          press('Print receipt', () => window.print(), 'primary wide'),
+          bill.due_paise > 0 ? press(`Collect ${money(bill.due_paise)} due`, () => open(payment, id), 'wide') : null,
+          seated ? press('Table is free now', async () => {
             await api.post(`/bills/tables/${bill.table_id}/clear`);
             await open(tables);
-          }), 'big') : null,
-          bill.status === 'completed' && left > 0 ? button('Refund', () => refund(bill, left)) : null,
-          bill.status === 'completed' ? button('Cancel bill', () => cancel(bill), 'danger') : null)),
+          }, 'wide') : null,
+          bill.status === 'completed' && left > 0 ? press('Refund', () => refund(bill, left)) : null,
+          bill.status === 'completed' ? press('Cancel bill', () => cancel(bill), 'stop') : null)),
     );
+    if (drawn && bill.pending.length) watchRequests(id, () => bill.pending, receipt);
   }
 
   const refund = (bill, left) => ask({
     title: 'Refund',
     note: `Up to ${money(left)}. An owner must agree before any money is returned.`,
     fields: [
-      { name: 'amount', label: 'Amount (Rs)', type: 'number', min: '0.01', step: '0.01', value: (left / 100).toFixed(2), required: true },
+      { name: 'amount', label: 'Amount (Rs)', type: 'number', min: '0.01', step: '0.01', value: (left / 100).toFixed(2) },
       { name: 'method', label: 'Return by', options: setup.methods.map((m) => [m.code, m.label]), value: bill.payments[0]?.method_code },
-      { name: 'reason', label: 'Reason', required: true },
+      { name: 'reason', label: 'Reason' },
     ],
     action: 'Ask for refund',
-    run: (v) => busy(async () => {
+    run: async (v) => {
       const { approval } = await api.post(`/bills/${bill.id}/refund`,
         { amountPaise: toPaise(v.amount), methodCode: v.method, reason: v.reason });
-      toast(approval === 'pending' ? 'Sent to an owner for approval.' : 'Refund saved.');
+      sent(approval, 'Refund saved.');
       await open(receipt, bill.id);
-    }),
+    },
   });
 
   await open(tables);

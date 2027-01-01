@@ -4,8 +4,8 @@ Covers section 3 of the functional requirements, plus the bill rules in section 
 **[Guess]** marks a choice the owner has not confirmed. Every guess about GST, limits,
 payment methods and receipts is a setting, not fixed in code.
 
-The server, database, logins, approvals, settings and history log come from the foundation
-work. Billing adds to them and does not define its own.
+The server, database, logins, approvals, settings and history log are shared with the rest of
+the app. Billing adds to them and does not define its own.
 
 ## Conventions
 
@@ -124,7 +124,8 @@ Card is included because the dashboard reports it, although section 3 does not l
    The remaining amount is always shown, with "Leave the rest as Due".
 4. **Receipt.** Shown on screen and printed through the browser on 80 mm paper **[Guess]**.
    No printer model is assumed.
-5. **Bills.** Today's bills, including cancelled ones, with reprint, refund and cancel.
+5. **Bills.** One day's bills, including cancelled ones, with reprint, refund and cancel.
+6. **Menu and tables.** Owners add and hide items and tables. Price changes need an owner.
 
 ## Left for later
 

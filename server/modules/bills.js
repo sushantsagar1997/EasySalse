@@ -5,7 +5,7 @@ import { businessDay } from '../lib/time.js';
 import { date, text } from '../lib/validate.js';
 
 const textSetting = (label, max, options = {}) => ({
-  label, type: 'text', default: '', ...options,
+  label, type: 'text', optional: true, default: '', ...options,
   check: (value) => text(value, label, { max, optional: true }) ?? '',
 });
 
@@ -20,7 +20,7 @@ const TAX_MODES = [
 export default {
   name: 'bills',
   permissions: { 'bills.use': ['owner', 'manager', 'cashier'] },
-  screens: [{ id: 'bills', title: 'Billing', permission: 'bills.use', script: '/screens/bills.js', order: 100 }],
+  screens: [{ id: 'bills', title: 'Billing', permission: 'bills.use', script: '/screens/bills.js', style: '/screens/bills.css', order: 100 }],
 
   settings: {
     gst_mode: {
@@ -40,11 +40,10 @@ export default {
         return value;
       },
     },
-    receipt_name: textSetting('Name on the receipt', 60, { default: 'Cafe Vanabella' }),
     receipt_address: textSetting('Address on the receipt', 200),
     receipt_phone: textSetting('Phone on the receipt', 20),
     receipt_gstin: {
-      label: 'GSTIN on the receipt', type: 'text', default: '', help: 'The 15-character GST number.',
+      label: 'GSTIN on the receipt', type: 'text', optional: true, default: '', help: 'The 15-character GST number.',
       check: (value) => {
         const gstin = (text(value, 'GSTIN', { max: 15, optional: true }) ?? '').toUpperCase();
         if (gstin && !/^\d{2}[A-Z0-9]{13}$/.test(gstin)) throw badRequest('A GSTIN has 15 characters and starts with two digits.');
@@ -64,9 +63,8 @@ export default {
   },
 
   setup(ctx) {
-    const { db, approvals, transaction } = ctx;
+    const { approvals } = ctx;
     const billing = serviceFor(ctx);
-    if (ctx.config.demo) transaction(() => addSampleMenu(db));
 
     const person = ({ requestedBy }) => requestedBy;
     approvals.register('bill.discount', {
@@ -92,6 +90,8 @@ export default {
       },
     });
   },
+
+  demo: ({ db }) => addSampleMenu(db),
 
   routes(api, ctx) {
     const { db, transaction, settings, approvals } = ctx;
@@ -136,7 +136,10 @@ export default {
     api.get('/:id', 'bills.use', (req) => view(billId(req)));
     api.get('/:id/receipt', 'bills.use', (req) => ({
       ...view(billId(req)),
-      cafe: Object.fromEntries(['name', 'address', 'phone', 'gstin', 'footer'].map((k) => [k, settings.get(`receipt_${k}`)])),
+      cafe: {
+        name: settings.get('cafe_name'),
+        ...Object.fromEntries(['address', 'phone', 'gstin', 'footer'].map((k) => [k, settings.get(`receipt_${k}`)])),
+      },
     }));
 
     api.post('/', 'bills.use', (req) => transaction(() => {

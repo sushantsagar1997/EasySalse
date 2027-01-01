@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { seedDemo } from '../server/demo.js';
 import { startApp } from './helpers.js';
 
 async function startCafe(t) {
@@ -127,8 +128,10 @@ test('billing needs a login', async (t) => {
 });
 
 test('demo mode has a made-up menu and tables', async (t) => {
-  const { as } = await startApp(t, { demo: true });
-  const cashier = await as('cashier');
+  const { ctx, client } = await startApp(t, { demo: true, users: false });
+  await seedDemo(ctx);
+  const cashier = client();
+  await cashier.login('cashier', 'demo-cashier');
   assert.ok((await cashier.get('/bills/menu')).body.categories.length >= 4);
   assert.ok((await cashier.get('/bills/tables')).body.tables.length >= 6);
 });
