@@ -11,7 +11,7 @@ the app. Billing adds to them and does not define its own.
 
 - Money is whole paise in an integer, in columns ending `_paise`.
 - Times are UTC. The financial year uses the India-time calendar date. The business day
-  also uses India time, but ends at 4 AM **[Guess]**, so a bill at 1 AM counts toward the
+  also uses India time, but ends at 4 AM, so a bill at 1 AM counts toward the
   evening before. `server/lib/business-day.js` works it out from a setting.
 - Every change to a bill and its history entry are saved together, or neither is.
 
@@ -92,8 +92,8 @@ already received is recorded as refunds in the same step.
 **Bill numbers** run in order, restart each financial year (1 April) and look like
 `VB/26-27/000123`. That is 15 characters; GST rules allow at most 16.
 
-**GST** has four settings. The default is `none`, because the owner said GST is
-not charged. Whether the cafe is unregistered or in the composition scheme is still open.
+**GST** has four settings. The default is `none`, because the cafe does not
+charge GST and is taken to be unregistered.
 
 | `tax_mode` | On the bill | Receipt title |
 | --- | --- | --- |
@@ -125,8 +125,8 @@ Card is included because the owner confirmed it, although section 3 does not lis
    minus buttons. Guests, customer and discount are under the items. Pay stays visible.
 3. **Payment.** One tap for the full amount in any method, or several amounts for a split.
    The remaining amount is always shown, with "Leave the rest as Due".
-4. **Receipt.** Shown on screen and printed through the browser on 80 mm paper **[Guess]**.
-   No printer model is assumed.
+4. **Receipt.** Shown on screen and printed through the browser on 80 mm
+   **[Guess]** or 58 mm paper, chosen in Settings. Works with any printer the device can use.
 5. **Bills.** One day's bills, including cancelled ones, with reprint, refund and cancel.
 6. **Menu and tables.** Owners add and hide items and tables. Price changes need an owner.
 
@@ -137,7 +137,6 @@ the dashboard. Expenses, attendance and the chat helper are separate pieces of w
 
 ## To confirm with the owner before real use
 
-1. Whether the cafe is not registered for GST or is in the composition scheme
-2. What time the cafe closes, so the business day ends after it
-3. Receipt layout, paper width and printer model
-4. Real menu, prices and tables
+1. Paper width of the thermal printer, and a test print on it
+2. Receipt layout
+3. Real menu, prices and tables

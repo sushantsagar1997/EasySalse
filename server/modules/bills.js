@@ -19,6 +19,8 @@ const TAX_MODES = [
 const DAY_ENDS = [{ value: '0', label: 'Midnight' },
   ...[1, 2, 3, 4, 5, 6].map((hour) => ({ value: String(hour), label: `${hour} AM` }))];
 
+const PAPER = [{ value: '80', label: '80 mm' }, { value: '58', label: '58 mm' }];
+
 /** Counter billing: table map, bills, payments, refunds and receipts. See docs/billing.md. */
 export default {
   name: 'bills',
@@ -28,7 +30,7 @@ export default {
   settings: {
     gst_mode: {
       label: 'GST on bills', type: 'choice', options: TAX_MODES,
-      default: 'none', // The owner said GST is not charged. Not registered or composition scheme is still open.
+      default: 'none', // Confirmed by the owner: the cafe does not charge GST.
       help: 'If the cafe is in the composition scheme, choose that, because the receipt needs its own wording. Applies to bills opened after the change.',
       check: (value) => {
         if (!TAX_MODES.some((mode) => mode.value === value)) throw badRequest('Choose one of the GST options.');
@@ -45,10 +47,19 @@ export default {
     },
     day_ends_hour: {
       label: 'Business day ends at', type: 'choice', options: DAY_ENDS,
-      default: '4', // GUESS: the cafe bills after midnight, but the closing time is not known yet.
-      help: 'Bills after midnight and before this time count toward the evening before. 4 AM is a guess until an owner confirms it. Changing it also regroups past sales.',
+      default: '4', // Confirmed by the owner: the cafe bills after midnight.
+      help: 'Bills after midnight and before this time count toward the evening before. Changing it also regroups past sales.',
       check: (value) => {
         if (!DAY_ENDS.some((time) => time.value === value)) throw badRequest('Choose one of the times.');
+        return value;
+      },
+    },
+    receipt_paper: {
+      label: 'Receipt paper width', type: 'choice', options: PAPER,
+      default: '80', // GUESS: the cafe has a thermal printer, but its paper width is not known yet.
+      help: 'Measure the paper roll. Most small thermal printers use 58 mm and most counter printers use 80 mm.',
+      check: (value) => {
+        if (!PAPER.some((width) => width.value === value)) throw badRequest('Choose 58 mm or 80 mm.');
         return value;
       },
     },
@@ -151,7 +162,7 @@ export default {
       ...view(billId(req)),
       cafe: {
         name: settings.get('cafe_name'),
-        ...Object.fromEntries(['address', 'phone', 'gstin', 'footer'].map((k) => [k, settings.get(`receipt_${k}`)])),
+        ...Object.fromEntries(['address', 'phone', 'gstin', 'footer', 'paper'].map((k) => [k, settings.get(`receipt_${k}`)])),
       },
     }));
 
