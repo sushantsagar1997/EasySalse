@@ -5,7 +5,7 @@ import { createExpenseService } from '../expenses/service.js';
 export function addDemoDay(ctx, { owner, cashier }) {
   const billing = createBillingService({
     db: ctx.db, history: ctx.history,
-    settings: () => ({ discountLimitBp: 1000, taxMode: 'exclusive', taxRateBp: 500, billPrefix: 'VB' }),
+    settings: () => ({ discountLimitBp: 1000, taxMode: 'none', taxRateBp: 0, billPrefix: 'VB' }),
   });
   const menu = billing.menu().flatMap((category) => category.items);
 

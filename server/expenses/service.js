@@ -1,7 +1,7 @@
 // Daily expenses. Like billing, every write expects the caller to have opened a transaction, so
 // a change and its history entry are saved together.
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
-import { businessDay } from '../lib/time.js';
+import { createBusinessDay } from '../lib/business-day.js';
 import { date, integer, text } from '../lib/validate.js';
 
 export const CATEGORIES = [
@@ -36,7 +36,9 @@ const SHOWN = {
   payment_mode: ['payment mode', (v) => label(PAYMENT_MODES, v)],
 };
 
-export function createExpenseService({ db, history, now = Date.now }) {
+export function createExpenseService({ db, history, settings, now = Date.now }) {
+  const today = () => createBusinessDay(settings).day(now());
+
   function getExpense(id) {
     const row = db.prepare('SELECT * FROM expenses WHERE id = ?').get(integer(id, 'Expense number'));
     if (!row) throw notFound('Expense not found.');
@@ -44,9 +46,8 @@ export function createExpenseService({ db, history, now = Date.now }) {
   }
 
   function clean(input) {
-    const today = businessDay(now());
-    const business_date = date(input.businessDate ?? today, 'Date');
-    if (business_date > today) throw badRequest('The date cannot be in the future.');
+    const business_date = date(input.businessDate ?? today(), 'Date');
+    if (business_date > today()) throw badRequest('The date cannot be after the current business day.');
     if (!has(CATEGORIES, input.category)) throw badRequest('Choose a category.');
     if (!has(PAYMENT_MODES, input.paymentMode)) throw badRequest('Choose a payment mode.');
     if (!Number.isInteger(input.amountPaise) || input.amountPaise < 1 || input.amountPaise > MAX_PAISE) {
@@ -70,7 +71,7 @@ export function createExpenseService({ db, history, now = Date.now }) {
       }
       return existing;
     }
-    if (user.role !== 'owner' && e.business_date !== businessDay(now())) {
+    if (user.role !== 'owner' && e.business_date !== today()) {
       throw forbidden('Only an owner can add an expense for an earlier day.');
     }
     const id = Number(db.prepare(`INSERT INTO expenses (business_date, category, description,
@@ -115,7 +116,7 @@ export function createExpenseService({ db, history, now = Date.now }) {
     JOIN users u ON u.id = e.created_by WHERE business_date = ? ORDER BY e.id DESC`).all(date(day, 'Date'))
     .map((e) => ({ ...e, pending: hasPendingEdit(e.id) }));
 
-  return { getExpense, addExpense, checkEdit, applyEdit, hasPendingEdit, expensesOn };
+  return { getExpense, addExpense, checkEdit, applyEdit, today, hasPendingEdit, expensesOn };
 }
 
 export function expenseTotals(expenses) {

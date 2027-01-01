@@ -53,9 +53,10 @@ export default async function show(root) {
     const less = t.cafe.discount_paise || t.cafe.refund_paise
       ? `After ${money(t.cafe.discount_paise)} discounts and ${money(t.cafe.refund_paise)} refunds` : 'No discounts or refunds';
     return [
+      h('p', { class: 'muted' }, t.dayEndsHour ? `The day ends at ${t.dayEndsHour} AM. Anything before that counts toward the evening before.` : 'The day ends at midnight.'),
       h('div', { class: 'dashboard-tiles' },
         tile('Net sales', money(t.cafe.net_paise), less),
-        tile('Gross sales', money(t.cafe.gross_paise), 'Without GST'),
+        tile('Gross sales', money(t.cafe.gross_paise), 'Before discounts, without any GST'),
         tile('Bills', t.cafe.bills),
         tile('Footfall', t.cafe.footfall, 'From guest counts on bills'),
         tile('Cash', method('cash')), tile('UPI', method('upi')), tile('Card', method('card')),
@@ -70,14 +71,14 @@ export default async function show(root) {
             ['Expenses', -t.expenses.total_paise],
           ].map(([label, paise]) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: 'number' }, money(paise))))),
           h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Result'), h('td', { class: 'number big' }, money(t.result_paise))))),
-          h('p', { class: 'muted' }, 'Salary is not included. Payments include GST, events and money collected for earlier bills, so they can differ from sales.'))),
+          h('p', { class: 'muted' }, 'Salary is not included. Payments include any GST, events and money collected for earlier bills, so they can differ from sales.'))),
       h('section', { class: 'card dashboard-items' }, h('h2', {}, 'Items sold'),
         t.items.length ? h('div', { class: 'table-scroll' }, h('table', {},
           h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', { class: 'number' }, 'Quantity'), h('th', { class: 'number' }, 'Revenue'), h('th', { class: 'number' }, 'Share'))),
           h('tbody', {}, t.items.map((i) => h('tr', {}, h('td', {}, i.name), h('td', { class: 'number' }, i.quantity),
             h('td', { class: 'number' }, money(i.revenue_paise)), h('td', { class: 'number' }, `${(i.share * 100).toFixed(1)}%`))))))
           : h('p', { class: 'muted' }, 'No items sold on this day.'),
-        h('p', { class: 'muted' }, 'Before discounts, without GST. Events are not included.')),
+        h('p', { class: 'muted' }, 'Before discounts, without any GST. Events are not included.')),
     ];
   }
 

@@ -83,6 +83,7 @@ export default async function show(root, { me, refreshPending }) {
       h('th', { scope: 'row' }, r.label), h('td', { class: 'number' }, money(r.amount_paise))))));
     totals.replaceChildren(
       h('h2', {}, data.day === data.today ? 'Spent today' : 'Spent this day'), h('p', { class: 'big' }, money(total)),
+      h('p', { class: 'muted' }, data.dayEndsHour ? `The day ends at ${data.dayEndsHour} AM. Anything before that counts toward the evening before.` : 'The day ends at midnight.'),
       split('By payment mode', modes), split('By category', categories),
     );
   }

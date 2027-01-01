@@ -1,13 +1,11 @@
 import { expensesCsv, sendCsv } from '../dashboard/csv.js';
 import { CATEGORIES, PAYMENT_MODES, createExpenseService, expenseTotals } from '../expenses/service.js';
 import { conflict } from '../lib/errors.js';
-import { businessDay } from '../lib/time.js';
 
 const expenseId = (req) => Number(req.params.id);
 
 export default {
   name: 'expenses',
-  // GUESS: the manager may add and see expenses, like the cashier.
   permissions: {
     'expenses.use': ['owner', 'manager', 'cashier'],
     'expenses.export': ['owner'],
@@ -25,12 +23,12 @@ export default {
 
   routes(api, ctx) {
     const service = createExpenseService(ctx);
-    const day = (req) => req.query.day ?? businessDay(ctx.now());
+    const day = (req) => req.query.day ?? service.today();
 
     api.get('/', 'expenses.use', (req) => {
       const expenses = service.expensesOn(day(req));
       return {
-        day: day(req), today: businessDay(ctx.now()), expenses, totals: expenseTotals(expenses),
+        dayEndsHour: Number(ctx.settings.get('day_ends_hour')), day: day(req), today: service.today(), expenses, totals: expenseTotals(expenses),
         categories: CATEGORIES, paymentModes: PAYMENT_MODES,
       };
     });

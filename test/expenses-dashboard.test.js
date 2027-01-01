@@ -6,7 +6,7 @@ import { dayTotals } from '../server/dashboard/totals.js';
 import { expensesCsv, summaryCsv } from '../server/dashboard/csv.js';
 import { createUser } from '../server/modules/users.js';
 import { seedDemo } from '../server/demo.js';
-import { businessDay } from '../server/lib/time.js';
+import { createBusinessDay } from '../server/lib/business-day.js';
 import { startApp } from './helpers.js';
 
 const DAY = '2027-01-01';
@@ -49,7 +49,7 @@ async function setup(t, config = {}) {
 const mode = (t, code) => t.payments.find((p) => p.code === code).net_paise;
 
 test('an owner sees correct totals for a sample day', async (t0) => {
-  const { db, billing, spend, sell, cashier, owner } = await setup(t0);
+  const { ctx, billing, spend, sell, cashier, owner } = await setup(t0);
   sell([[1, 2]], [['cash', 20000], ['upi', 17800]], { guests: 2 }); // 360 + 18 tax = 378
   const b = sell([[1, 1], [2, 1]], [['card', 42000]], { guests: 3, discount: 3000 }); // 400 + 20 tax
   billing.refund({ requestedBy: cashier, approvedBy: owner }, b.id,
@@ -61,7 +61,7 @@ test('an owner sees correct totals for a sample day', async (t0) => {
   spend(12000);
   spend(5050, { category: 'maintenance', paymentMode: 'kraken_habitat' });
 
-  const t = dayTotals(db, DAY);
+  const t = dayTotals(ctx, DAY);
   assert.deepEqual(t.cafe, {
     gross_paise: 104000, discount_paise: 3000, refund_paise: 10000, net_paise: 91000, bills: 3, footfall: 5,
   });
@@ -82,42 +82,47 @@ test('an owner sees correct totals for a sample day', async (t0) => {
 test('the demo day adds up to figures worked out by hand', async (t0) => {
   const { ctx } = await startApp(t0, { users: false, demo: true });
   await seedDemo(ctx);
-  const t = dayTotals(ctx.db, businessDay());
+  const t = dayTotals(ctx, createBusinessDay(ctx.settings).day(Date.now()));
   assert.equal(t.cafe.gross_paise, 175000);
   assert.equal(t.cafe.net_paise, 167800);
   assert.equal(t.cafe.bills, 4);
   assert.equal(t.cafe.footfall, 10);
   assert.equal(t.event.net_paise, 180000);
-  assert.deepEqual(['cash', 'upi', 'card', 'swiggy_dineout'].map((c) => mode(t, c)), [34000, 254500, 20000, 56700]);
+  assert.deepEqual(['cash', 'upi', 'card', 'swiggy_dineout'].map((c) => mode(t, c)), [32400, 242400, 19000, 54000]);
   assert.equal(t.expenses.total_paise, 164000);
   assert.equal(t.result_paise, 183800);
 });
 
 test('GST inside the menu price is left out of sales and items still add up', async (t0) => {
-  const { db, sell } = await setup(t0, { taxMode: 'inclusive' });
+  const { ctx, sell } = await setup(t0, { taxMode: 'inclusive' });
   sell([[1, 1], [2, 3]], [['cash', 93000]]);
-  const t = dayTotals(db, DAY);
+  const t = dayTotals(ctx, DAY);
   assert.equal(t.cafe.gross_paise, 88571);
   assert.equal(t.items.reduce((s, i) => s + i.revenue_paise, 0), t.cafe.gross_paise);
   assert.ok(Math.abs(t.cafe.discount_paise) <= 1);
 });
 
-test('the day changes at midnight in India', async (t0) => {
-  const { db, clock, sell, spend } = await setup(t0);
-  clock.time = Date.parse('2027-01-01T18:29:59.000Z');
-  sell([[1, 1]], [['cash', 18900]]);
-  spend(100);
-  clock.time = Date.parse('2027-01-01T18:30:00.000Z');
-  sell([[2, 1]], [['cash', 26300]]);
-  spend(200);
-  assert.equal(dayTotals(db, '2027-01-01').cafe.gross_paise, 18000);
-  assert.equal(dayTotals(db, '2027-01-01').expenses.total_paise, 100);
-  assert.equal(dayTotals(db, '2027-01-02').cafe.gross_paise, 25000);
-  assert.equal(dayTotals(db, '2027-01-02').expenses.total_paise, 200);
-});
+for (const [hour, last] of [['4', '2027-01-01T22:30:00.000Z'], ['0', '2027-01-01T18:30:00.000Z']]) {
+  test(`sales, payments and expenses change day together when it ends at ${hour}:00`, async (t0) => {
+    const { ctx, clock, sell, spend, as, owner } = await setup(t0);
+    ctx.settings.set(owner, 'day_ends_hour', hour);
+    clock.time = Date.parse(last) - 1000;
+    sell([[1, 1]], [['cash', 18900]]);
+    spend(100);
+    assert.equal((await (await as('owner')).get('/dashboard')).body.day, '2027-01-01');
+    clock.time = Date.parse(last);
+    sell([[2, 1]], [['cash', 26300]]);
+    spend(200);
+    assert.throws(() => spend(300, { businessDate: '2027-01-01' }), /Only an owner/);
+    const first = dayTotals(ctx, '2027-01-01');
+    const next = dayTotals(ctx, '2027-01-02');
+    assert.deepEqual([first, next].map((t) => [t.cafe.gross_paise, t.payments_total_paise, t.expenses.total_paise]),
+      [[18000, 18900, 100], [25000, 26300, 200]]);
+  });
+}
 
 test('an empty day shows zeros', async (t0) => {
-  const t = dayTotals((await setup(t0)).db, DAY);
+  const t = dayTotals((await setup(t0)).ctx, DAY);
   assert.equal(t.cafe.net_paise, 0);
   assert.equal(t.result_paise, 0);
   assert.deepEqual(t.items, []);
@@ -131,7 +136,7 @@ test('expenses are checked before saving', async (t0) => {
   assert.throws(() => spend(100, { paymentMode: 'cheque' }), /payment mode/);
   assert.throws(() => spend(100, { description: '  ' }), /Description/);
   assert.throws(() => spend(100, { businessDate: '2027-02-30' }), /real date/);
-  assert.throws(() => spend(100, { businessDate: '2027-01-02' }, owner), /future/);
+  assert.throws(() => spend(100, { businessDate: '2027-01-02' }, owner), /after the current/);
   assert.throws(() => spend(100, { businessDate: '2026-12-31' }), /Only an owner/);
   assert.equal(spend(100, { businessDate: '2026-12-31' }, owner).business_date, '2026-12-31');
   assert.equal(expenses.expensesOn(DAY).length, 0);
@@ -216,7 +221,7 @@ test('three owners at once see the same totals, including each other\'s entries'
 });
 
 test('CSV files are safe to open and match the totals', async (t0) => {
-  const { db, spend, expenses, sell } = await setup(t0);
+  const { ctx, spend, expenses, sell } = await setup(t0);
   sell([[1, 1]], [['cash', 18900]]);
   spend(1250, { description: '=1+1' });
   spend(700, { description: 'दूध, "fresh"' });
@@ -224,7 +229,7 @@ test('CSV files are safe to open and match the totals', async (t0) => {
   assert.ok(list.startsWith('\uFEFFDate,'));
   assert.ok(list.includes(`2027-01-01,Inventory,'=1+1,Cash,12.50\r\n`));
   assert.ok(list.includes('"दूध, ""fresh"""'));
-  const summary = summaryCsv(dayTotals(db, DAY));
+  const summary = summaryCsv(dayTotals(ctx, DAY));
   assert.ok(summary.includes('Cafe sales,Net sales,,180.00\r\n'));
   assert.ok(summary.includes('Expenses,Total,,19.50\r\n'));
 });

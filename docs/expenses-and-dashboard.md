@@ -15,8 +15,8 @@ This work adds only the expenses table. It does not define bills, payments, user
 
 | Action | Cashier | Manager | Owner |
 | --- | --- | --- | --- |
-| Add an expense | Yes | Yes **[Guess]** | Yes |
-| See the day's expense list and totals | Yes | Yes **[Guess]** | Yes |
+| Add an expense | Yes | Yes | Yes |
+| See the day's expense list and totals | Yes | Yes | Yes |
 | Change an expense, with a reason | Asks an owner | Asks an owner | Yes, at once |
 | Open the dashboard and export CSV | No | No | Yes |
 
@@ -27,7 +27,7 @@ Section 11 says expense edits need owner approval. A change by a cashier or mana
 | Field | Rule |
 | --- | --- |
 | id | Set by the database |
-| business date | India-time calendar day, never in the future. Cashier and manager can only use today; owners can choose an earlier day **[Guess]** |
+| business date | Business day, never later than the current one. Cashier and manager can only use today; owners can choose an earlier day **[Guess]** |
 | category | Maintenance; Staff Maintenance; Workshop and Marketing; Development; Inventory; Miscellaneous |
 | description | Required, short text |
 | amount | Whole paise, more than zero |
@@ -42,7 +42,7 @@ Section 11 says expense edits need owner approval. A change by a cashier or mana
 
 ## How totals are worked out
 
-- **Day:** midnight to midnight, India time **[Guess]**. A cafe that closes after midnight would need a later cut-off.
+- **Day:** ends at the hour in the owner's Settings, India time. It starts as 4 AM, so a 1 AM sale or expense counts toward the evening before. Changing the hour regroups past sales, but past expenses keep the date they were saved with.
 - **Gross sales:** item value of completed bills before discounts, without tax **[Guess]**.
 - **Net sales:** gross sales less discounts and refunds **[Guess]**.
 - **Cancelled bills:** left out of sales, bill count and footfall. Refunds on a cancelled bill are not taken off net sales, because that bill was never counted in them.
@@ -77,10 +77,3 @@ One file each for the daily summary and the expense list. Amounts are in rupees 
 ## Left for later
 
 Trend arrows, the weekly summary, staff performance, approval controls, salary and notifications.
-
-## Questions for the owner
-
-1. Does the cafe ever bill after midnight?
-2. Are menu prices inclusive of GST?
-3. What is Kraken Habitat: an account, a card or a business that pays on the cafe's behalf?
-4. May the manager add and see expenses?
