@@ -22,7 +22,7 @@ export default {
       user: req.user,
       permissions: permissions.forRole(req.user.role),
       screens: screens.filter((screen) => permissions.allows(req.user, screen.permission))
-        .map(({ id, title, script }) => ({ id, title, script })),
+        .map(({ id, title, script, style }) => ({ id, title, script, style })),
       settings: settings.shared(),
       pendingApprovals: approvals.pendingCount(req.user),
       demo: config.demo,

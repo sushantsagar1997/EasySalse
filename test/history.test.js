@@ -47,3 +47,15 @@ test('bad settings are refused', async (t) => {
   }
   assert.equal((await owner.put('/settings/nothing', { value: 1 })).status, 400);
 });
+
+test('the settings screen gets the options of a choice', async (t) => {
+  const { default: account } = await import('../server/modules/account.js');
+  const { default: settings } = await import('../server/modules/settings.js');
+  const options = [{ value: 'none', label: 'No GST' }, { value: 'five', label: '5%' }];
+  const sample = { name: 'sample', settings: { gst: { label: 'GST', type: 'choice', options, default: 'none', check: (value) => value } } };
+  const { as } = await startApp(t, { modules: [account, settings, sample] });
+  const owner = await as('owner');
+  await owner.put('/settings/gst', { value: 'five' });
+  const item = (await owner.get('/settings')).body.settings.find(({ key }) => key === 'gst');
+  assert.deepEqual([item.value, item.options], ['five', options]);
+});

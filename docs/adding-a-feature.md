@@ -18,7 +18,7 @@ import { text, integer } from '../lib/validate.js';
 export default {
   name: 'bills',
   permissions: { 'bills.use': ['owner', 'manager', 'cashier'] },
-  settings: {},          // optional, see server/modules/approvals.js for an example
+  settings: {},          // optional, see server/settings.js for the types and server/modules/approvals.js for an example
   screens: [{ id: 'bills', title: 'Billing', permission: 'bills.use', script: '/screens/bills.js', order: 100 }],
 
   setup({ db, approvals }) {
@@ -65,6 +65,14 @@ export default async function show(root, { me }) {
 ```
 
 `h()` adds text safely. Do not use `innerHTML`, and do not use inline styles or scripts, because the page's security policy blocks them.
+
+`lib.js` also has `button`, `form`, `formDialog`, `dateTime` and `ROLE_NAMES`. Pass `{ background: true }` to `api.get` for automatic refreshes, so that they do not keep an unattended login alive.
+
+Shared styles are in `public/style.css`: `card`, `cards` (grid of cards), `columns`, `narrow`, `row` (title on the left, button on the right), `actions` (buttons), `primary` on a button, `tag`, `big`, `muted`, `private`, `form-error`, and for tables `table-scroll` around a `table`, with `number` on right-aligned cells. Plain forms, inputs and buttons are styled already. For anything else, add `public/screens/<name>.css`, set `style: '/screens/<name>.css'` on the screen, and start every rule with a class of your own, because the file stays loaded.
+
+## Demo data
+
+Give the module a `demo(ctx, users)` function to add made-up data. It runs once, when the demo database is first created, inside a transaction, in file name order. `users` is `{ owner, manager, cashier }`. To see new demo data, delete the `cafe-pos-data-demo` folder and start the demo again.
 
 ## Tests
 
