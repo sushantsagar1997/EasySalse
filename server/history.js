@@ -16,6 +16,9 @@ export function createHistory(db) {
         entityId === null ? null : String(entityId), summary, json(before), json(after), reason);
     },
 
+    /** The kinds of record that appear in the log, for the filter on the history screen. */
+    types: () => db.prepare('SELECT DISTINCT entity_type AS type FROM history WHERE entity_type IS NOT NULL ORDER BY 1').all().map((row) => row.type),
+
     /** Newest first. Pass the last id of a page as beforeId to get the next page. */
     list({ beforeId = Number.MAX_SAFE_INTEGER, entityType = null, limit = 50 } = {}) {
       return db.prepare(`

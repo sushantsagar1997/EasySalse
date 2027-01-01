@@ -34,7 +34,7 @@ export async function createApp({ db, config, modules, now = Date.now }) {
 
   const ctx = {
     db, transaction: (fn) => transaction(db, fn), history, settings, approvals, permissions,
-    sessions, throttle, screens, config, now,
+    sessions, throttle, screens, modules: active, config, now,
   };
   for (const module of active) {
     for (const [name, roles] of Object.entries(module.permissions ?? {})) permissions.declare(name, roles);

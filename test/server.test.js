@@ -85,6 +85,19 @@ test('demo data loads once, and practice requests exist only in the demo', async
   assert.ok(!liveCtx.screens.some((screen) => screen.id === 'practice'));
 });
 
+test('a feature can add its own demo data', async (t) => {
+  const db = openDatabase(':memory:');
+  t.after(() => db.close());
+  const { default: practice } = await import('../server/modules/practice.js');
+  const { default: approvals } = await import('../server/modules/approvals.js');
+  const seen = [];
+  const sample = { name: 'sample', demo: (ctx, users) => seen.push(users.cashier.username) };
+  const { ctx } = await createApp({ db, config: { demo: true }, modules: [approvals, practice, sample] });
+  await seedDemo(ctx);
+  await seedDemo(ctx);
+  assert.deepEqual(seen, ['cashier']);
+});
+
 test('a module cannot add a route or screen without a declared permission', async (t) => {
   const db = openDatabase(':memory:');
   t.after(() => db.close());
