@@ -1,0 +1,85 @@
+.billing { --busy: #ffd84d; --free: #d5d8dc; --edge: var(--line); }
+.billing h1 { margin: 0; }
+.billing-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: 1rem; }
+.billing-head h1 { margin-right: auto; }
+.billing button.stop { color: var(--bad); border-color: var(--bad); }
+.billing button.wide { width: 100%; min-height: 54px; }
+.billing .row { margin: .75rem 0; }
+.billing .order-menu input { width: 100%; }
+.billing .payment input { width: 100%; }
+.billing .field { display: grid; gap: .25rem; margin: .6rem 0; }
+.billing .notice { margin: 0 0 .6rem; padding: .6rem .8rem; border-left: 4px solid #b7791f; background: #fff6dc; }
+
+.billing .legend { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.billing .legend .key { padding: .25rem .75rem; border-radius: 99px; }
+.billing .key.busy, .billing .table-tile.busy { background: var(--busy); color: #332900; }
+.billing .key.completed, .billing .table-tile.completed { background: #1f7a44; color: #fff; }
+.billing .key.free, .billing .table-tile.free { background: var(--free); color: #1f2328; }
+.billing .table-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .75rem; }
+.billing .table-tile { display: grid; gap: .25rem; min-height: 112px; align-content: center; border: 0; border-radius: 12px; font: inherit; cursor: pointer; }
+.billing .table-tile strong { font-size: 1.5rem; }
+
+.billing .bill-list { display: grid; gap: .5rem; }
+.billing .bill-row, .billing .manage-row { display: grid; align-items: center; gap: .75rem; padding: .7rem 1rem; border: 1px solid var(--edge); border-radius: 10px; background: #fff; color: inherit; font: inherit; text-align: left; }
+.billing .bill-row { grid-template-columns: minmax(9rem, 1fr) 2fr auto minmax(6.5rem, auto); cursor: pointer; }
+.billing .manage-row { grid-template-columns: 1fr 1fr auto auto; }
+.billing .manage-row.off { opacity: .6; }
+.billing .bill-badge { padding: .15rem .6rem; border-radius: 99px; background: #e8eaed; text-align: center; font-size: .875rem; }
+.billing .bill-badge.due { background: #ffe7a8; color: #4d3800; }
+.billing .bill-badge.completed { background: #d9f2e3; color: #14532d; }
+.billing .bill-badge.cancelled { background: #fbe0da; color: #8a1f09; }
+
+.billing .order { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 1.25rem; align-items: start; }
+.billing .order-bill, .billing .payment { padding: 1rem; border: 1px solid var(--edge); border-radius: 12px; background: #fff; }
+.billing .order-bill { position: sticky; top: .5rem; }
+.billing .menu-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.billing button.selected { background: var(--brand); border-color: var(--brand); color: #fff; }
+.billing .menu-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: .6rem; }
+.billing .menu-item { display: grid; gap: .25rem; min-height: 88px; align-content: center; padding: .6rem; border: 1px solid var(--edge); border-radius: 10px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+.billing .menu-item .count { color: var(--brand); font-size: .875rem; font-weight: 600; }
+.billing .line { display: flex; align-items: center; gap: .4rem; padding: .35rem 0; }
+.billing .line-name { flex: 1; }
+.billing .line-count { min-width: 1.6rem; text-align: center; }
+.billing .line-total { min-width: 5.2rem; text-align: right; font-variant-numeric: tabular-nums; }
+.billing button.step { flex: 0 0 44px; width: 44px; padding: 0; font-size: 1.25rem; }
+.billing .totals { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--edge); }
+.billing .total { display: flex; justify-content: space-between; gap: 1rem; padding: .12rem 0; font-variant-numeric: tabular-nums; }
+.billing .total.grand { font-size: 1.2rem; font-weight: 700; }
+
+.billing .payment { max-width: 36rem; margin: 0 auto; }
+.billing .payment .left { margin: 0 0 .5rem; font-size: 1.6rem; font-weight: 700; }
+.billing .methods { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .6rem; margin-bottom: 1rem; }
+.billing button.method { min-height: 60px; font-weight: 600; }
+
+.billing .receipt-page { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+.billing .receipt { box-sizing: border-box; width: 72mm; padding: 3mm; background: #fff; color: #000; font: 12px/1.45 "Courier New", monospace; box-shadow: 0 1px 6px rgb(0 0 0 / .25); }
+.billing .receipt h2, .billing .receipt h3 { margin: 0 0 1mm; text-align: center; }
+.billing .receipt h2 { font-size: 16px; }
+.billing .receipt h3 { margin-top: 2mm; font-size: 13px; }
+.billing .receipt p { margin: 0; text-align: center; overflow-wrap: anywhere; }
+.billing .receipt .muted { color: #000; font-size: 11px; }
+.billing .receipt .stamp { margin: 2mm 0; border: 2px solid #000; font-size: 16px; font-weight: 700; }
+.billing .receipt-lines { margin: 2mm 0; padding: 2mm 0; border-block: 1px dashed #000; }
+.billing .receipt-line { display: grid; grid-template-columns: 1fr auto; column-gap: 2mm; }
+.billing .receipt-line span:first-child { grid-column: 1 / -1; }
+.billing .receipt .totals { margin: 0; padding: 0; border: 0; }
+.billing .receipt .total.grand { font-size: 14px; }
+.billing .receipt-actions { display: grid; gap: .6rem; width: min(20rem, 100%); }
+
+@media (max-width: 760px) {
+  .billing .order { grid-template-columns: 1fr; }
+  .billing .order-bill { position: static; }
+  .billing .bill-row { grid-template-columns: 1fr auto; }
+  .billing .manage-row { grid-template-columns: 1fr 1fr; }
+}
+@media print {
+  @page { margin: 0; } /* The paper size comes from the printer's own settings. */
+  body:has(.receipt) * { visibility: hidden; }
+  body:has(.receipt) .receipt, body:has(.receipt) .receipt * { visibility: visible; }
+  body:has(.receipt) .receipt { position: absolute; inset: 0 auto auto 0; margin: 0 4mm; box-shadow: none; }
+}
+@media (max-width: 1000px) {
+  .billing .order-bill .line { flex-wrap: wrap; }
+  .billing .order-bill .line-name { flex-basis: 100%; }
+  .billing .order-bill .line-total { margin-left: auto; }
+}

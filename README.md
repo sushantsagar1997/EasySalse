@@ -2,7 +2,7 @@
 
 Point of sale and cafe management for Cafe Vanabella. One computer in the cafe runs the app, and tablets, laptops and phones open it in a browser over the cafe Wi-Fi. It works without internet.
 
-**Ready now:** logins for owner, manager and cashier, staff list, owner-only salary and ID documents, owner approvals, history log and settings. **Not built here yet:** billing, expenses, dashboard, attendance, stock, festivals, chat helper and backup.
+**Ready now:** logins for owner, manager and cashier, staff list, owner-only salary and ID documents, owner approvals, history log and settings, and counter billing with the table map and menu. **Not built here yet:** expenses, dashboard, attendance, stock, festivals, chat helper and backup.
 
 > **This repository is public.** Never add real names, salaries, ID numbers, passwords or the data folder to it.
 
@@ -28,6 +28,14 @@ On Mac or Linux: `npm ci`, then `npm start` or `npm run demo`.
 2. Download the cafe certificate and trust it, following the steps on that page. This is needed once per device. Check that its fingerprint matches the one in the black window.
 3. Open the app and bookmark it.
 
+## Set up billing
+
+1. Log in as an owner and open **Menu and tables** to add your items, prices and tables.
+2. Open **Settings** to choose the GST option and fill in the GSTIN, address and phone for the receipt.
+3. Take a test bill and print it. In the print window, choose the receipt printer and its 80 mm paper.
+
+[How billing works](docs/billing.md) explains the rules and the data.
+
 ## Before using it for real work
 
 - **Keep the laptop awake:** in Windows power settings, set sleep to Never while plugged in, and closing the lid to Do nothing.
@@ -45,6 +53,9 @@ The data is in `cafe-pos-data` in your Windows user folder, not in the code fold
 
 | | Owner | Manager | Cashier |
 | --- | --- | --- | --- |
+| Billing, receipts and dues | Yes | Yes | Yes |
+| Refunds, cancelled bills and discounts above the limit | Yes, with a reason | Needs an owner | Needs an owner |
+| Menu and tables | Yes | View, and ask for a price change | No |
 | Approvals | Decides all | Own requests | Own requests |
 | Staff names, jobs and phone numbers | Yes, can edit | View only | No |
 | Salary, Aadhaar and PAN | Yes | No | No |
@@ -55,6 +66,12 @@ The data is in `cafe-pos-data` in your Windows user folder, not in the code fold
 | Guess | Where to change it |
 | --- | --- |
 | A Windows laptop stays on in the cafe as the server | This page |
+| 5% GST is added on top of menu prices. Confirm the registration type with your accountant | Settings screen |
+| Card is accepted, along with Cash, UPI, Swiggy Dineout, District and Easydiner | `server/migrations/100_billing.sql` |
+| Totals are rounded to the nearest rupee | `server/billing/calc.js` |
+| Leaving an amount due needs the customer's name and phone number | `server/billing/service.js` |
+| Receipts are for 80 mm paper and print from the browser. No printer has been tested | `public/screens/bills.css` |
+| Managers have the same discount limit as cashiers | `server/modules/bills.js` |
 | Cashiers can give up to 10% discount without approval | Settings screen |
 | "Up to 3 owners" means at most three active owner logins, each on any number of devices | `server/modules/users.js` |
 | Managers see staff phone numbers but cannot edit staff | `server/modules/staff.js` |
