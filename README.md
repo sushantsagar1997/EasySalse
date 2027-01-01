@@ -2,7 +2,7 @@
 
 Point of sale and cafe management for Cafe Vanabella. One computer in the cafe runs the app, and tablets, laptops and phones open it in a browser over the cafe Wi-Fi. It works without internet.
 
-**Ready now:** logins for owner, manager and cashier, staff list, owner-only salary and ID documents, owner approvals, history log and settings, and counter billing with the table map and menu. **Not built here yet:** expenses, dashboard, attendance, stock, festivals, chat helper and backup.
+**Ready now:** daily expenses, the owner dashboard, logins for owner, manager and cashier, staff list, owner-only salary and ID documents, owner approvals, history log and settings, and counter billing with the table map and menu. **Not built here yet:** attendance, stock, festivals, chat helper and backup.
 
 > **This repository is public.** Never add real names, salaries, ID numbers, passwords or the data folder to it.
 

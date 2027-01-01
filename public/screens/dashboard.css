@@ -1,0 +1,11 @@
+.dashboard-link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.4rem 0.9rem; border: 1px solid #8a9891; border-radius: 0.5rem; background: #fff; color: inherit; font-weight: 600; text-decoration: none; }
+.dashboard-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; margin: 0.75rem 0; }
+.dashboard-tile { display: grid; align-content: start; }
+.dashboard-bars td:nth-child(2) { width: 40%; }
+.dashboard-bars th, .dashboard-bars td { padding: 0.35rem 0.25rem; font-weight: normal; }
+.dashboard-bars tfoot th, .dashboard-bars tfoot td { font-weight: 700; }
+.dashboard-bar { display: block; width: 100%; height: 0.75rem; fill: var(--brand); }
+.dashboard-items { margin-top: 0.75rem; }
+#screen .dashboard-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
+.dashboard h2 { margin-top: 0; }
+@media (max-width: 45rem) { .dashboard-tiles { grid-template-columns: 1fr 1fr; gap: 0.5rem; } .dashboard-tile { padding: 0.75rem; } .dashboard-items th, .dashboard-items td { padding: 0.5rem 0.25rem; } }
