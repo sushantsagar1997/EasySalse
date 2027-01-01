@@ -1,15 +1,9 @@
 // Billing rules. Every function here expects the caller to have opened a transaction, so a
 // change and its history entry are saved together.
+import { AppError } from '../lib/errors.js';
 import { calculateBill, discountBp, financialYear, indiaDayRange } from './calc.js';
 
-export class BillingError extends Error {
-  constructor(message, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
-
-const fail = (message, status) => { throw new BillingError(message, status); };
+const fail = (message, status = 400) => { throw new AppError(status, message); };
 const rupees = (paise) => `Rs ${(paise / 100).toFixed(2)}`;
 
 function wholeNumber(value, name, { min = 0, max = 1e9 } = {}) {
@@ -26,9 +20,16 @@ function text(value, name, { required = false, max = 200 } = {}) {
   return clean || null;
 }
 
-// log({ userId, action, billId, before, after, reason }) writes one history entry.
+// history.record is the app's history log. A person is the logged-in user: { id, name, role }.
 // settings() returns { discountLimitBp, taxMode, taxRateBp, billPrefix }.
-export function createBillingService({ db, log, settings, now = () => new Date() }) {
+export function createBillingService({ db, history, settings, now = () => new Date() }) {
+  const log = ({ billId, ...entry }) =>
+    history.record({ ...entry, entityType: 'bill', entityId: billId });
+  const named = (id) => {
+    const b = row(id);
+    const table = b.table_id && db.prepare('SELECT label FROM cafe_tables WHERE id = ?').get(b.table_id).label;
+    return `${b.bill_no ?? `open bill #${id}`}${table ? ` (${table})` : ''}`;
+  };
   const row = (id) => db.prepare('SELECT * FROM bills WHERE id = ?').get(id)
     ?? fail('Bill not found.', 404);
 
@@ -94,7 +95,7 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     return share > settings().discountLimitBp;
   }
 
-  function createBill(userId, input = {}) {
+  function createBill(user, input = {}) {
     const tableId = input.tableId ?? null;
     if (tableId !== null) {
       const table = db.prepare('SELECT * FROM cafe_tables WHERE id = ? AND active = 1').get(tableId);
@@ -113,12 +114,12 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     const id = Number(db.prepare(`INSERT INTO bills
       (sale_type, table_id, tax_mode, tax_rate_bp, created_by, created_at)
       VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(saleType, tableId, taxMode, taxRateBp, userId, now().toISOString()).lastInsertRowid);
-    log({ userId, action: 'bill.create', billId: id, after: { table_id: tableId, sale_type: saleType } });
+      .run(saleType, tableId, taxMode, taxRateBp, user.id, now().toISOString()).lastInsertRowid);
+    log({ user, action: 'bill.create', summary: `Opened ${named(id)}`, billId: id, after: { table_id: tableId, sale_type: saleType } });
     return getBill(id);
   }
 
-  function setItem(userId, id, { menuItemId, quantity, version }) {
+  function setItem(user, id, { menuItemId, quantity, version }) {
     const bill = openBill(id, version);
     wholeNumber(quantity, 'Quantity', { max: 999 });
     const line = db.prepare('SELECT * FROM bill_items WHERE bill_id = ? AND menu_item_id = ?')
@@ -144,13 +145,13 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     recalculate(bill);
     checkDiscountLimit(id);
     log({
-      userId, action: 'bill.item', billId: id,
+      user, action: 'bill.item', summary: `${named(id)}: ${name} changed from ${line?.quantity ?? 0} to ${quantity}`, billId: id,
       before: { item: name, quantity: line?.quantity ?? 0 }, after: { item: name, quantity },
     });
     return getBill(id);
   }
 
-  function setDetails(userId, id, { guestCount, customerName, customerPhone, version }) {
+  function setDetails(user, id, { guestCount, customerName, customerPhone, version }) {
     const bill = openBill(id, version);
     const guests = guestCount === null || guestCount === undefined
       ? null : wholeNumber(guestCount, 'Guests', { min: 1, max: 500 });
@@ -159,7 +160,7 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     db.prepare(`UPDATE bills SET guest_count = ?, customer_name = ?, customer_phone = ?,
       version = version + 1 WHERE id = ?`).run(guests, name, phone, id);
     log({
-      userId, action: 'bill.details', billId: id,
+      user, action: 'bill.details', summary: `${named(id)}: guest details changed`, billId: id,
       before: pick(bill, ['guest_count', 'customer_name', 'customer_phone']),
       after: { guest_count: guests, customer_name: name, customer_phone: phone },
     });
@@ -167,7 +168,7 @@ export function createBillingService({ db, log, settings, now = () => new Date()
   }
 
   // approved is true only when an owner has agreed to this discount.
-  function applyDiscount(userId, id, { type, value, reason }, { approved = false } = {}) {
+  function applyDiscount(user, id, { type, value, reason }, { approved = false } = {}) {
     const bill = row(id);
     if (bill.status !== 'open') fail(`This bill is already ${bill.status}.`, 409);
     const why = text(reason, 'Reason', { required: true });
@@ -180,25 +181,25 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     recalculate(row(id));
     const after = row(id);
     log({
-      userId, action: 'bill.discount', billId: id, reason: why,
+      user, action: 'bill.discount', summary: `${named(id)}: discount of ${rupees(after.discount_paise)}`, billId: id, reason: why,
       before: pick(bill, DISCOUNT), after: pick(after, DISCOUNT),
     });
     return getBill(id);
   }
 
-  function removeDiscount(userId, id, { version }) {
+  function removeDiscount(user, id, { version }) {
     const bill = openBill(id, version);
     db.prepare(`UPDATE bills SET discount_type = NULL, discount_value = 0, discount_reason = NULL,
       discount_approved_bp = 0 WHERE id = ?`).run(id);
     recalculate(row(id));
     log({
-      userId, action: 'bill.discount', billId: id,
+      user, action: 'bill.discount', summary: `${named(id)}: discount removed`, billId: id,
       before: pick(bill, DISCOUNT), after: pick(row(id), DISCOUNT),
     });
     return getBill(id);
   }
 
-  function recordPayments(userId, id, payments, limit) {
+  function recordPayments(user, id, payments, limit) {
     if (!Array.isArray(payments)) fail('Payments are missing.');
     const time = now().toISOString();
     let sum = 0;
@@ -210,7 +211,7 @@ export function createBillingService({ db, log, settings, now = () => new Date()
       sum += p.amountPaise;
       db.prepare(`INSERT INTO payments (bill_id, method_code, amount_paise, reference, received_by,
         received_at) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(id, p.methodCode, p.amountPaise, text(p.reference, 'Reference', { max: 80 }), userId, time);
+        .run(id, p.methodCode, p.amountPaise, text(p.reference, 'Reference', { max: 80 }), user.id, time);
     }
     if (sum > limit) fail(`The payments are more than the ${rupees(limit)} to pay.`);
     return sum;
@@ -226,13 +227,13 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     return number;
   }
 
-  function completeBill(userId, id, { payments = [], allowDue = false, version }) {
+  function completeBill(user, id, { payments = [], allowDue = false, version }) {
     const bill = openBill(id, version);
     if (!db.prepare('SELECT 1 FROM bill_items WHERE bill_id = ?').get(id)) {
       fail('Add at least one item first.');
     }
     checkDiscountLimit(id);
-    const paid = recordPayments(userId, id, payments, bill.total_paise);
+    const paid = recordPayments(user, id, payments, bill.total_paise);
     const due = bill.total_paise - paid;
     if (due > 0) {
       if (!allowDue) fail(`${rupees(due)} is still to pay.`);
@@ -243,36 +244,36 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     const number = nextBillNumber();
     db.prepare(`UPDATE bills SET status = 'completed', bill_no = ?, completed_by = ?,
       completed_at = ?, version = version + 1 WHERE id = ?`)
-      .run(number, userId, now().toISOString(), id);
+      .run(number, user.id, now().toISOString(), id);
     log({
-      userId, action: 'bill.complete', billId: id, before: { status: 'open' },
+      user, action: 'bill.complete', summary: `Completed ${named(id)} for ${rupees(bill.total_paise)}${due ? `, ${rupees(due)} due` : ''}`, billId: id, before: { status: 'open' },
       after: { status: 'completed', bill_no: number, total_paise: bill.total_paise, due_paise: due, payments },
     });
     return getBill(id);
   }
 
-  function collectDue(userId, id, { payments, version }) {
+  function collectDue(user, id, { payments, version }) {
     const bill = getBill(id);
     if (bill.status !== 'completed' || bill.due_paise <= 0) fail('Nothing is due on this bill.', 409);
     checkVersion(bill, version);
-    const paid = recordPayments(userId, id, payments, bill.due_paise);
+    const paid = recordPayments(user, id, payments, bill.due_paise);
     if (!paid) fail('Enter a payment.');
     db.prepare('UPDATE bills SET version = version + 1 WHERE id = ?').run(id);
     log({
-      userId, action: 'bill.collect_due', billId: id,
+      user, action: 'bill.collect_due', summary: `Collected ${rupees(paid)} due on ${named(id)}`, billId: id,
       before: { due_paise: bill.due_paise }, after: { due_paise: bill.due_paise - paid, payments },
     });
     return getBill(id);
   }
 
-  function clearTable(userId, tableId) {
+  function clearTable(user, tableId) {
     const bill = db.prepare(`SELECT id FROM bills WHERE table_id = ? AND status = 'completed'
       AND table_cleared_at IS NULL ORDER BY completed_at DESC`).get(tableId);
     if (!bill) fail('This table has no completed bill to clear.', 409);
     db.prepare(`UPDATE bills SET table_cleared_at = ?, version = version + 1
       WHERE table_id = ? AND status = 'completed' AND table_cleared_at IS NULL`)
       .run(now().toISOString(), tableId);
-    log({ userId, action: 'table.clear', billId: bill.id, after: { table_id: tableId } });
+    log({ user, action: 'table.clear', summary: `Cleared table after ${named(bill.id)}`, billId: bill.id, after: { table_id: tableId } });
   }
 
   function insertRefund(bill, { methodCode, amount, reason, requestedBy, approvedBy }) {
@@ -283,7 +284,7 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     const taxPart = Math.round(((before.amount + amount) * tax) / bill.total_paise) - before.tax;
     db.prepare(`INSERT INTO refunds (bill_id, method_code, amount_paise, tax_paise, reason,
       requested_by, approved_by, refunded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(bill.id, methodCode, amount, taxPart, reason, requestedBy, approvedBy, now().toISOString());
+      .run(bill.id, methodCode, amount, taxPart, reason, requestedBy.id, approvedBy.id, now().toISOString());
   }
 
   function checkRefund(id, { methodCode, amountPaise, reason }) {
@@ -307,11 +308,11 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     });
     db.prepare('UPDATE bills SET version = version + 1 WHERE id = ?').run(id);
     log({
-      userId: approvedBy, action: 'bill.refund', billId: id, reason,
+      user: approvedBy, action: 'bill.refund', summary: `Refunded ${rupees(input.amountPaise)} on ${named(id)}`, billId: id, reason,
       before: { refunded_paise: bill.refunded_paise },
       after: {
         refunded_paise: bill.refunded_paise + input.amountPaise,
-        method: input.methodCode, requested_by: requestedBy,
+        method: input.methodCode, requested_by: requestedBy.name,
       },
     });
     return getBill(id);
@@ -341,13 +342,13 @@ export function createBillingService({ db, log, settings, now = () => new Date()
       insertRefund(bill, { methodCode, amount, reason: why, requestedBy, approvedBy });
       left -= amount;
     }
-    const userId = approvedBy ?? requestedBy;
+    const user = approvedBy ?? requestedBy;
     db.prepare(`UPDATE bills SET status = 'cancelled', cancelled_by = ?, cancelled_at = ?,
-      cancel_reason = ?, version = version + 1 WHERE id = ?`).run(userId, now().toISOString(), why, id);
+      cancel_reason = ?, version = version + 1 WHERE id = ?`).run(user.id, now().toISOString(), why, id);
     log({
-      userId, action: 'bill.cancel', billId: id, reason: why, before: { status: bill.status },
+      user, action: 'bill.cancel', summary: `Cancelled ${named(id)}`, billId: id, reason: why, before: { status: bill.status },
       after: {
-        status: 'cancelled', requested_by: requestedBy,
+        status: 'cancelled', requested_by: requestedBy.name,
         refunded_paise: bill.paid_paise,
       },
     });
@@ -394,9 +395,9 @@ export function createBillingService({ db, log, settings, now = () => new Date()
     .all().map(withDue).filter((b) => b.due_paise > 0);
 
   return {
-    getBill, createBill, setItem, setDetails, needsDiscountApproval, applyDiscount, removeDiscount,
+    getBill, openBill, createBill, setItem, setDetails, needsDiscountApproval, applyDiscount, removeDiscount,
     completeBill, collectDue, clearTable, checkRefund, refund, cancelNeedsApproval, cancelBill,
-    tableMap, menu, billsOn, openBills, dueBills,
+    tableMap, menu, billsOn, openBills, dueBills, named,
   };
 }
 

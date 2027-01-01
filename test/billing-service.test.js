@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { calculateBill, financialYear, indiaDayRange } from '../server/billing/calc.js';
 import { createBillingService } from '../server/billing/service.js';
 
-const CASHIER = 1;
-const OWNER = 2;
+const CASHIER = { id: 1, name: 'Test cashier', role: 'cashier' };
+const OWNER = { id: 2, name: 'Test owner', role: 'owner' };
 
 function setup(overrides = {}) {
   const db = new DatabaseSync(':memory:');
@@ -20,7 +20,7 @@ function setup(overrides = {}) {
   const clock = { now: new Date('2027-01-01T10:00:00Z') };
   const config = { discountLimitBp: 1000, taxMode: 'exclusive', taxRateBp: 500, billPrefix: 'VB', ...overrides };
   const service = createBillingService({
-    db, settings: () => config, now: () => clock.now, log: (entry) => history.push(entry),
+    db, settings: () => config, now: () => clock.now, history: { record: (entry) => history.push(entry) },
   });
   // Mirrors the app: each call is one transaction.
   const billing = Object.fromEntries(Object.entries(service).map(([name, fn]) => [name, (...args) => {
@@ -196,8 +196,8 @@ test('cancelling keeps the bill and returns the money by method', () => {
   assert.deepEqual(net.map((n) => n.net), [0, 0]);
   const entry = history.at(-1);
   assert.equal(entry.action, 'bill.cancel');
-  assert.equal(entry.userId, OWNER);
-  assert.equal(entry.after.requested_by, CASHIER);
+  assert.equal(entry.user, OWNER);
+  assert.equal(entry.after.requested_by, CASHIER.name);
   assert.throws(() => billing.cancelBill({ requestedBy: CASHIER, approvedBy: OWNER }, bill.id, { reason: 'x' }), /already cancelled/);
 });
 
