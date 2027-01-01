@@ -6,11 +6,11 @@ import { createUser } from '../server/modules/users.js';
 export const PASSWORDS = { owner: 'owner-pass-1', manager: 'manager-pass-1', cashier: 'till-pass' };
 export const SETUP_CODE = '12345678';
 
-/** Starts the app on a spare port with an empty in-memory database. */
-export async function startApp(t, { users = true, demo = false, modules } = {}) {
+/** Starts the app on a spare port with an empty in-memory database, or with files when `files` has databaseFile and so on. */
+export async function startApp(t, { users = true, demo = false, modules, files = {} } = {}) {
   const clock = { time: Date.now() };
-  const db = openDatabase(':memory:');
-  const { app, ctx } = await createApp({ db, config: { demo, setupCode: SETUP_CODE }, modules, now: () => clock.time });
+  const db = openDatabase(files.databaseFile ?? ':memory:');
+  const { app, ctx } = await createApp({ db, config: { ...files, demo, setupCode: SETUP_CODE }, modules, now: () => clock.time });
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;

@@ -42,6 +42,7 @@ export default {
 };
 ```
 
+- **Background work.** An optional `start(ctx)` runs once the server is listening, for timers such as the backup schedule. It does not run in tests.
 - **Access.** Every route names a permission, and the server will not start if it is missing or not declared. `ANY_USER` from `server/app.js` allows anyone who is logged in. `req.user` is `{ id, username, name, role }`.
 - **Saving.** Wrap changes in `transaction(() => { ... })` and call `history.record({ user, action, entityType, entityId, summary, before, after, reason })` inside it. The function must not be async.
 - **Approvals.** `approvals.submit()` returns `{ status: 'approved', approval, result }` for an owner and `{ status: 'pending', approval }` for everyone else. It refuses an empty reason.

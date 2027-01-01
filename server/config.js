@@ -15,6 +15,10 @@ export function readConfig({ demo = false } = {}) {
     demo,
     dataDir,
     databaseFile: path.join(dataDir, 'cafe.db'),
+    // Beside the data folder, not in it, so deleting or replacing one leaves the other.
+    backupDir: `${dataDir}-backups`,
+    // Optional second folder, such as a USB drive. Demo data never goes there.
+    backupCopyDir: !demo && process.env.CAFE_BACKUP_COPY_DIR ? path.resolve(process.env.CAFE_BACKUP_COPY_DIR) : null,
     certificateDir: path.join(dataDir, 'certificates'),
     httpsPort: port('CAFE_HTTPS_PORT', 8443),
     httpPort: port('CAFE_HTTP_PORT', 8080),

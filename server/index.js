@@ -16,7 +16,7 @@ let hosts = localHosts();
 const certificates = await loadCertificates(config.certificateDir, hosts);
 const db = openDatabase(config.databaseFile);
 const setupCode = crypto.randomInt(0, 100_000_000).toString().padStart(8, '0');
-const { app, ctx } = await createApp({ db, config: { demo: config.demo, setupCode } });
+const { app, ctx } = await createApp({ db, config: { ...config, setupCode } });
 if (config.demo) await seedDemo(ctx);
 
 const httpsServer = https.createServer({ key: certificates.key, cert: certificates.cert, minVersion: 'TLSv1.2' }, app);
@@ -44,7 +44,8 @@ function printAddresses() {
   if (!names.length) console.log('  No Wi-Fi found yet. Other devices can connect once this computer joins the cafe Wi-Fi.');
   console.log(`\n  First time on a new device, open:  http://${names[0] ?? 'localhost'}:${config.httpPort}`);
   console.log(`  Certificate fingerprint: ${new crypto.X509Certificate(certificates.caCert).fingerprint256}`);
-  console.log(`  Data folder: ${config.dataDir}\n`);
+  console.log(`  Data folder: ${config.dataDir}`);
+  console.log(`  Backups: ${config.backupDir}${config.backupCopyDir ? ` and ${config.backupCopyDir}` : ''}\n`);
 }
 
 printAddresses();
@@ -53,6 +54,9 @@ if (config.demo) {
 } else if (db.prepare('SELECT count(*) AS n FROM users').get().n === 0) {
   console.log(`  SETUP CODE: ${setupCode}   (type this on the first screen to create the first owner)\n`);
 }
+
+// Only now, because a second copy of the app stops at the port check above and must not do background work.
+for (const module of ctx.modules) module.start?.(ctx);
 
 // Wi-Fi may connect after the server starts, and the router may give this computer a new address.
 setInterval(async () => {

@@ -20,7 +20,7 @@ async function loadModules() {
 
 /**
  * Builds the app. `modules` can be replaced in tests.
- * config: { demo: boolean, setupCode: string | null }
+ * config: { demo: boolean, setupCode: string | null }, and for backups { databaseFile, backupDir, backupCopyDir }
  */
 export async function createApp({ db, config, modules, now = Date.now }) {
   const permissions = createPermissions();
