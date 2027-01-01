@@ -5,6 +5,8 @@ import { createExpenseService, expenseTotals } from '../server/expenses/service.
 import { dayTotals } from '../server/dashboard/totals.js';
 import { expensesCsv, summaryCsv } from '../server/dashboard/csv.js';
 import { createUser } from '../server/modules/users.js';
+import { seedDemo } from '../server/demo.js';
+import { businessDay } from '../server/lib/time.js';
 import { startApp } from './helpers.js';
 
 const DAY = '2027-01-01';
@@ -17,13 +19,11 @@ async function setup(t, config = {}) {
   const user = (role) => db.prepare('SELECT id, name, role FROM users WHERE username = ?').get(role);
   const cashier = user('cashier');
   const owner = user('owner');
-  const CASHIER = cashier.id;
-  const OWNER = owner.id;
   db.exec(`INSERT INTO menu_categories (id, name) VALUES (901, 'Sample');
     INSERT INTO menu_items (id, category_id, name, price_paise) VALUES
       (901, 901, 'Cappuccino', 18000), (902, 901, 'Sandwich', 25000), (903, 901, 'Workshop seat', 50000)`);
   const settings = { discountLimitBp: 1000, taxMode: 'exclusive', taxRateBp: 500, billPrefix: 'VB', ...config };
-  const billing = createBillingService({ db, now: () => new Date(clock.time), log: () => {}, settings: () => settings });
+  const billing = createBillingService({ db, now: () => new Date(clock.time), history: ctx.history, settings: () => settings });
   const expenses = createExpenseService(ctx);
   const history = () => ctx.history.list({ entityType: 'expense' });
   let key = 0;
@@ -31,32 +31,32 @@ async function setup(t, config = {}) {
     amountPaise, category: 'inventory', paymentMode: 'cash', description: 'Milk', entryKey: `k${++key}`, ...extra,
   });
   function sell(items, payments, { saleType, guests, discount, allowDue } = {}) {
-    let b = billing.createBill(CASHIER, { saleType });
+    let b = billing.createBill(cashier, { saleType });
     for (const [menuItemId, quantity] of items) {
-      b = billing.setItem(CASHIER, b.id, { menuItemId: 900 + menuItemId, quantity, version: b.version });
+      b = billing.setItem(cashier, b.id, { menuItemId: 900 + menuItemId, quantity, version: b.version });
     }
-    b = billing.setDetails(CASHIER, b.id, {
+    b = billing.setDetails(cashier, b.id, {
       guestCount: guests, customerName: 'Sample Guest', customerPhone: '9000000000', version: b.version,
     });
-    if (discount) b = billing.applyDiscount(CASHIER, b.id, { type: 'amount', value: discount, reason: 'Sample' });
-    return billing.completeBill(CASHIER, b.id, {
+    if (discount) b = billing.applyDiscount(cashier, b.id, { type: 'amount', value: discount, reason: 'Sample' });
+    return billing.completeBill(cashier, b.id, {
       payments: payments.map(([methodCode, amountPaise]) => ({ methodCode, amountPaise })),
       allowDue, version: b.version,
     });
   }
-  return { ...app, billing, expenses, history, spend, sell, cashier, owner, CASHIER, OWNER };
+  return { ...app, billing, expenses, history, spend, sell, cashier, owner };
 }
 const mode = (t, code) => t.payments.find((p) => p.code === code).net_paise;
 
 test('an owner sees correct totals for a sample day', async (t0) => {
-  const { db, billing, spend, sell, CASHIER, OWNER } = await setup(t0);
+  const { db, billing, spend, sell, cashier, owner } = await setup(t0);
   sell([[1, 2]], [['cash', 20000], ['upi', 17800]], { guests: 2 }); // 360 + 18 tax = 378
   const b = sell([[1, 1], [2, 1]], [['card', 42000]], { guests: 3, discount: 3000 }); // 400 + 20 tax
-  billing.refund({ requestedBy: CASHIER, approvedBy: OWNER }, b.id,
+  billing.refund({ requestedBy: cashier, approvedBy: owner }, b.id,
     { methodCode: 'cash', amountPaise: 10500, reason: 'Sample' }); // 100 + 5 tax
   sell([[2, 1]], [['upi', 10000]], { allowDue: true }); // 262.50 rounds to 263
   const cancelled = sell([[2, 2]], [['cash', 52500]], { guests: 9 });
-  billing.cancelBill({ requestedBy: CASHIER, approvedBy: OWNER }, cancelled.id, { reason: 'Sample' });
+  billing.cancelBill({ requestedBy: cashier, approvedBy: owner }, cancelled.id, { reason: 'Sample' });
   sell([[3, 2]], [['upi', 105000]], { saleType: 'event', guests: 2 });
   spend(12000);
   spend(5050, { category: 'maintenance', paymentMode: 'kraken_habitat' });
@@ -77,6 +77,20 @@ test('an owner sees correct totals for a sample day', async (t0) => {
   assert.deepEqual(t.items.map((i) => [i.name, i.quantity, i.revenue_paise]),
     [['Cappuccino', 3, 54000], ['Sandwich', 2, 50000]]);
   assert.ok(Math.abs(t.items.reduce((s, i) => s + i.share, 0) - 1) < 1e-9);
+});
+
+test('the demo day adds up to figures worked out by hand', async (t0) => {
+  const { ctx } = await startApp(t0, { users: false, demo: true });
+  await seedDemo(ctx);
+  const t = dayTotals(ctx.db, businessDay());
+  assert.equal(t.cafe.gross_paise, 175000);
+  assert.equal(t.cafe.net_paise, 167800);
+  assert.equal(t.cafe.bills, 4);
+  assert.equal(t.cafe.footfall, 10);
+  assert.equal(t.event.net_paise, 180000);
+  assert.deepEqual(['cash', 'upi', 'card', 'swiggy_dineout'].map((c) => mode(t, c)), [34000, 254500, 20000, 56700]);
+  assert.equal(t.expenses.total_paise, 164000);
+  assert.equal(t.result_paise, 183800);
 });
 
 test('GST inside the menu price is left out of sales and items still add up', async (t0) => {
@@ -127,6 +141,7 @@ test('sending the same form twice saves one expense', async (t0) => {
   const { spend, expenses, history } = await setup(t0);
   const first = spend(500, { entryKey: 'same' });
   assert.equal(spend(500, { entryKey: 'same' }).id, first.id);
+  assert.throws(() => spend(600, { entryKey: 'same' }), /already saved/);
   assert.equal(expenses.expensesOn(DAY).length, 1);
   assert.equal(history().length, 1);
 });
@@ -158,6 +173,8 @@ test('a cashier edit changes nothing until an owner approves it', async (t0) => 
   const asked = await (await as('cashier')).post(`/expenses/${id}/edit`, edit(45000));
   assert.equal(asked.body.status, 'pending');
   assert.equal(expenses.getExpense(id).amount_paise, 50000);
+  assert.equal(expenses.expensesOn(DAY)[0].pending, true);
+  assert.equal((await (await as('manager')).post(`/expenses/${id}/edit`, edit(1))).status, 409);
   const owner = await as('owner');
   assert.equal((await owner.post(`/approvals/${asked.body.approval.id}/approve`)).status, 200);
   assert.equal(expenses.getExpense(id).amount_paise, 45000);

@@ -1,15 +1,15 @@
-# Daily kharcha and owner dashboard: first design
+# Daily kharcha and owner dashboard
 
 Covers sections 4 and 5 of the functional requirements. **[Guess]** marks a choice the owner has not confirmed.
 
-## What this waits on
+## What this builds on
 
-| Needed | From |
+| Used | From |
 | --- | --- |
 | Server, database, logins, role checks, history log | Foundation work |
 | Bills, bill items, payments, refunds | Billing work |
 
-This design adds only the expenses table. It does not define bills, payments, users or a second history log.
+This work adds only the expenses table. It does not define bills, payments, users or a second history log.
 
 ## Who can do what
 

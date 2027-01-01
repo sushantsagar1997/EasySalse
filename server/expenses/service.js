@@ -61,12 +61,15 @@ export function createExpenseService({ db, history, now = Date.now }) {
   // entryKey is made by the form. Sending the same form twice on weak Wi-Fi saves it once.
   function addExpense(user, input) {
     const key = text(input.entryKey, 'Entry key', { max: 80 });
+    const e = clean(input);
     const existing = db.prepare('SELECT * FROM expenses WHERE entry_key = ?').get(key);
     if (existing) {
-      if (existing.created_by !== user.id) throw conflict('This entry was already used. Please start again.');
+      // The first try was saved but its answer was lost, and the form was then changed.
+      if (existing.created_by !== user.id || FIELDS.some((k) => existing[k] !== e[k])) {
+        throw conflict('Your first try was already saved. Check it in the list, and change it there if it is wrong.');
+      }
       return existing;
     }
-    const e = clean(input);
     if (user.role !== 'owner' && e.business_date !== businessDay(now())) {
       throw forbidden('Only an owner can add an expense for an earlier day.');
     }
@@ -105,10 +108,14 @@ export function createExpenseService({ db, history, now = Date.now }) {
     return getExpense(id);
   }
 
-  const expensesOn = (day) => db.prepare(`SELECT e.*, u.name AS created_by_name FROM expenses e
-    JOIN users u ON u.id = e.created_by WHERE business_date = ? ORDER BY e.id DESC`).all(date(day, 'Date'));
+  const hasPendingEdit = (id) => db.prepare(`SELECT 1 FROM approvals WHERE action = 'expense.edit'
+    AND entity_id = ? AND status = 'pending'`).get(String(id)) !== undefined;
 
-  return { getExpense, addExpense, checkEdit, applyEdit, expensesOn };
+  const expensesOn = (day) => db.prepare(`SELECT e.*, u.name AS created_by_name FROM expenses e
+    JOIN users u ON u.id = e.created_by WHERE business_date = ? ORDER BY e.id DESC`).all(date(day, 'Date'))
+    .map((e) => ({ ...e, pending: hasPendingEdit(e.id) }));
+
+  return { getExpense, addExpense, checkEdit, applyEdit, hasPendingEdit, expensesOn };
 }
 
 export function expenseTotals(expenses) {
