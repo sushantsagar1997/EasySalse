@@ -99,7 +99,7 @@ export default async function show(root) {
   function billRow(bill) {
     const place = bill.table_label ?? (bill.sale_type === 'event' ? 'Event' : 'Takeaway');
     return h('button', { type: 'button', class: 'bill-row', onclick: () => go(bill) },
-      h('strong', {}, bill.bill_no ?? `Open bill #${bill.id}`),
+      h('strong', {}, bill.bill_no ?? `Bill #${bill.id}`),
       h('span', {}, `${place} · ${time(bill.completed_at ?? bill.created_at)}${bill.customer_name ? ` · ${bill.customer_name}` : ''}`),
       h('span', {}, money(bill.total_paise)),
       h('span', { class: `bill-badge ${bill.due_paise > 0 ? 'due' : bill.status}` }, bill.due_paise > 0 ? `Due ${money(bill.due_paise)}` : STATUS[bill.status]));
