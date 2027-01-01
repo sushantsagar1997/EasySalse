@@ -27,13 +27,14 @@ Section 11 says expense edits need owner approval. Only owners can edit, so the 
 | Field | Rule |
 | --- | --- |
 | id | Set by the database |
-| business date | India-time calendar day; today by default, never in the future |
+| business date | India-time calendar day, never in the future. Cashier and manager can only use today; owners can choose an earlier day **[Guess]** |
 | category | Maintenance; Staff Maintenance; Workshop and Marketing; Development; Inventory; Miscellaneous |
 | description | Required, short text |
 | amount | Whole paise, more than zero |
 | payment mode | Cash, UPI, Card or Kraken Habitat |
 | entered by, entered at | Taken from the login and the server clock |
 | version | Goes up by one on each edit |
+| entry key | Made by the form, so a double tap or weak Wi-Fi saves the expense once |
 
 - The entry form says that salary is not entered here.
 - An edit saves the new values and a history entry (who, when, before, after, reason) together, or saves neither.
