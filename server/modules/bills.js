@@ -1,3 +1,4 @@
+import { createKitchen } from '../billing/kitchen.js';
 import { addSampleMenu } from '../billing/sample-menu.js';
 import { createBillingService } from '../billing/service.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
@@ -19,7 +20,7 @@ const TAX_MODES = [
 const DAY_ENDS = [{ value: '0', label: 'Midnight' },
   ...[1, 2, 3, 4, 5, 6].map((hour) => ({ value: String(hour), label: `${hour} AM` }))];
 
-const PAPER = [{ value: '80', label: '80 mm' }, { value: '58', label: '58 mm' }];
+const PAPER = [{ value: '58', label: '58 mm' }, { value: '80', label: '80 mm' }];
 
 /** Counter billing: table map, bills, payments, refunds and receipts. See docs/billing.md. */
 export default {
@@ -55,9 +56,9 @@ export default {
       },
     },
     receipt_paper: {
-      label: 'Receipt paper width', type: 'choice', options: PAPER,
-      default: '80', // GUESS: the cafe has a thermal printer, but its paper width is not known yet.
-      help: 'Measure the paper roll. Most small thermal printers use 58 mm and most counter printers use 80 mm.',
+      label: 'Printer paper width', type: 'choice', options: PAPER,
+      default: '58', // Confirmed by the owner.
+      help: 'The width of the paper roll, for receipts and kitchen tickets.',
       check: (value) => {
         if (!PAPER.some((width) => width.value === value)) throw badRequest('Choose 58 mm or 80 mm.');
         return value;
@@ -119,6 +120,7 @@ export default {
   routes(api, ctx) {
     const { db, transaction, settings, approvals } = ctx;
     const businessDay = createBusinessDay(settings);
+    const kitchen = createKitchen({ db, history: ctx.history, businessDay });
     const billing = serviceFor(ctx);
 
     const billId = (req) => {
@@ -128,7 +130,12 @@ export default {
     };
     const pending = (id) => db.prepare(`SELECT id, action, summary FROM approvals
       WHERE entity_type = 'bill' AND entity_id = ? AND status = 'pending' ORDER BY id`).all(String(id));
-    const view = (id) => ({ bill: { ...billing.getBill(id), pending: pending(id) } });
+    const view = (id) => {
+      const bill = billing.getBill(id);
+      return {
+        bill: { ...bill, pending: pending(id), kitchen: { unsent: kitchen.unsent(bill), tickets: kitchen.tickets(id) } },
+      };
+    };
     const noDuplicate = (id, action) => {
       if (pending(id).some((request) => request.action === action)) {
         throw conflict('This request is already waiting for an owner.');
@@ -165,6 +172,13 @@ export default {
         ...Object.fromEntries(['address', 'phone', 'gstin', 'footer', 'paper'].map((k) => [k, settings.get(`receipt_${k}`)])),
       },
     }));
+
+    api.get('/:id/kitchen/:ticketId', 'bills.use', (req) => ({
+      ticket: kitchen.ticket(billId(req), Number(req.params.ticketId)), paper: settings.get('receipt_paper'),
+    }));
+    api.post('/:id/kitchen', 'bills.use', (req) => transaction(() => ({
+      ticket: kitchen.send(req.user, billing.getBill(billId(req))),
+    })));
 
     api.post('/', 'bills.use', (req) => transaction(() => {
       const { id } = billing.createBill(req.user, req.body ?? {});

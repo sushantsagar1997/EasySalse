@@ -68,7 +68,7 @@ The data is in `cafe-pos-data` in your Windows user folder, not in the code fold
 | A Windows laptop stays on in the cafe as the server | This page |
 | Totals are rounded to the nearest rupee | `server/billing/calc.js` |
 | Leaving an amount due needs the customer's name and phone number | `server/billing/service.js` |
-| Receipts use 80 mm paper. 58 mm is the other choice. No printer has been tested | Settings screen |
+| One 58 mm thermal printer prints both receipts and kitchen tickets. It has not been tested yet | Settings screen for the paper width |
 | "Up to 3 owners" means at most three active owner logins, each on any number of devices | `server/modules/users.js` |
 | Managers see staff phone numbers but cannot edit staff | `server/modules/staff.js` |
 | An owner's own action needs a reason but no second owner | `server/approvals.js` |

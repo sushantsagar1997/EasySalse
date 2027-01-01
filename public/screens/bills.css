@@ -65,6 +65,9 @@
 .billing .receipt-line span:first-child { grid-column: 1 / -1; }
 .billing .receipt .totals { margin: 0; padding: 0; border: 0; }
 .billing .receipt .total.grand { font-size: 14px; }
+.billing .kot h2 { font-size: 20px; }
+.billing .kot-line { display: grid; grid-template-columns: 3.2em 1fr; padding: .6mm 0; font-size: 15px; font-weight: 700; }
+.billing .tickets { justify-content: flex-start; }
 .billing .receipt-actions { display: grid; gap: .6rem; width: min(20rem, 100%); }
 
 @media (max-width: 760px) {

@@ -135,10 +135,53 @@ test('an owner chooses the receipt paper width', async (t) => {
   const { owner, cashier, ok, order } = await startCafe(t);
   const bill = await order();
   const paper = async () => ok(await cashier.get(`/bills/${bill.id}/receipt`)).cafe.paper;
-  assert.equal(await paper(), '80');
-  ok(await owner.put('/settings/receipt_paper', { value: '58' }));
   assert.equal(await paper(), '58');
+  ok(await owner.put('/settings/receipt_paper', { value: '80' }));
+  assert.equal(await paper(), '80');
   assert.equal((await owner.put('/settings/receipt_paper', { value: '72' })).status, 400);
+});
+
+test('a kitchen ticket holds only what changed since the last one', async (t) => {
+  const { owner, cashier, ok, item, order, db } = await startCafe(t);
+  ok(await owner.post('/menu/items', { category: 'Coffee', name: 'Espresso', pricePaise: 12000 }));
+  const espresso = ok(await cashier.get('/bills/menu')).categories[0].items.find((i) => i.name === 'Espresso');
+  let bill = await order(2);
+  const send = async () => ok(await cashier.post(`/bills/${bill.id}/kitchen`)).ticket;
+  const set = async (id, quantity) => {
+    bill = ok(await cashier.post(`/bills/${bill.id}/items`, { menuItemId: id, quantity, version: bill.version })).bill;
+  };
+  const lines = (ticket) => ticket.items.map((i) => [i.item_name, i.quantity]);
+  const first = await send();
+  assert.equal(first.ticket_no, 1);
+  assert.equal(first.table_label, 'T1');
+  assert.deepEqual(lines(first), [['Cappuccino', 2]]);
+  assert.equal((await cashier.post(`/bills/${bill.id}/kitchen`)).status, 409, 'nothing is sent twice');
+  await set(item.id, 3);
+  await set(espresso.id, 1);
+  assert.deepEqual(lines(await send()), [['Cappuccino', 1], ['Espresso', 1]]);
+  await set(espresso.id, 0);
+  await set(item.id, 1);
+  const third = await send();
+  assert.equal(third.ticket_no, 3);
+  assert.deepEqual(lines(third), [['Cappuccino', -2], ['Espresso', -1]]);
+  assert.deepEqual(lines(ok(await cashier.get(`/bills/${bill.id}/kitchen/${first.id}`)).ticket), [['Cappuccino', 2]]);
+  assert.throws(() => db.exec('DELETE FROM kitchen_ticket_items'), /never deleted/);
+});
+
+test('cancelling an unpaid bill tells the kitchen to stop', async (t) => {
+  const { owner, cashier, ok, order, pay } = await startCafe(t);
+  const bill = await order();
+  ok(await cashier.post(`/bills/${bill.id}/kitchen`));
+  const { bill: cancelled } = ok(await owner.post(`/bills/${bill.id}/cancel`, { reason: 'Guest left' }));
+  assert.deepEqual(cancelled.kitchen.unsent.map((i) => i.quantity), [-2]);
+  const { ticket } = ok(await cashier.post(`/bills/${bill.id}/kitchen`));
+  assert.equal(ticket.ticket_no, 2);
+
+  const paid = await pay(await order());
+  assert.equal(paid.kitchen.unsent.length, 1, 'a prepaid order can still be sent');
+  ok(await cashier.post(`/bills/${paid.id}/kitchen`));
+  const { bill: refunded } = ok(await owner.post(`/bills/${paid.id}/cancel`, { reason: 'Billed twice' }));
+  assert.deepEqual(refunded.kitchen.unsent, []);
 });
 
 test('a bill after midnight counts toward the evening before', async (t) => {

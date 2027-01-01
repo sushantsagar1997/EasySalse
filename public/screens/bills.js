@@ -210,6 +210,7 @@ export default async function show(root) {
             press(bill.customer_name || bill.guest_count ? 'Edit guest details' : 'Guest details', () => details(bill, send), '')),
           bill.customer_name || bill.guest_count
             ? h('p', { class: 'muted' }, [bill.customer_name, bill.customer_phone, bill.guest_count && `${bill.guest_count} guests`].filter(Boolean).join(' · ')) : null,
+          ...kitchenButtons(bill),
           (() => {
             const pay = press(`Take payment ${money(bill.total_paise)}`, () => open(payment, bill.id), 'primary wide');
             pay.disabled = !bill.items.length || waitingDiscount;
@@ -217,6 +218,46 @@ export default async function show(root) {
           })()),
       ),
     );
+  }
+
+  // ---------- Kitchen tickets ----------
+
+  function kitchenButtons(bill) {
+    const { unsent, tickets } = bill.kitchen;
+    const count = unsent.reduce((sum, i) => sum + Math.abs(i.quantity), 0);
+    return [
+      count ? press(`Print kitchen ticket (${count} ${tickets.length ? 'changed' : 'new'})`, async () => {
+        await queue;
+        const { ticket } = await api.post(`/bills/${bill.id}/kitchen`);
+        await open(kitchen, bill, ticket.id, true);
+      }, 'wide') : null,
+      tickets.length ? h('p', { class: 'row tickets' }, h('span', { class: 'muted' }, count ? 'Sent before:' : 'Kitchen has everything:'),
+        ...tickets.map((t) => press(`KOT ${t.ticket_no}`, () => open(kitchen, bill, t.id, false)))) : null,
+    ];
+  }
+
+  async function kitchen(draw, bill, ticketId, printNow) {
+    const { ticket, paper } = await api.get(`/bills/${bill.id}/kitchen/${ticketId}`);
+    const place = ticket.table_label ? `Table ${ticket.table_label}` : ticket.sale_type === 'event' ? 'Event' : 'Takeaway';
+    const lines = (items) => items.map((i) => h('div', { class: 'kot-line' },
+      h('span', {}, `${Math.abs(i.quantity)} x`), h('span', {}, i.item_name)));
+    const make = ticket.items.filter((i) => i.quantity > 0);
+    const stop = ticket.items.filter((i) => i.quantity < 0);
+    const drawn = draw(
+      h('div', { class: 'billing-head no-print' },
+        press('Back to bill', () => go(bill)), h('h1', {}, `Kitchen ticket ${ticket.ticket_no}`)),
+      h('div', { class: 'receipt-page' },
+        h('article', { class: `receipt kot paper-${paper}` },
+          h('h2', {}, `KOT ${ticket.ticket_no}`), h('h2', {}, place),
+          ticket.table_label ? null : h('p', {}, ticket.bill_no ?? `Bill #${ticket.bill_id}`),
+          h('p', {}, dateTime(ticket.created_at)), h('p', {}, `By: ${ticket.created_by_name}`),
+          make.length ? h('div', { class: 'receipt-lines' }, ticket.first ? null : h('h3', {}, 'ADD'), ...lines(make)) : null,
+          stop.length ? h('div', { class: 'receipt-lines' }, h('h3', {}, 'CANCEL'), ...lines(stop)) : null),
+        h('div', { class: 'receipt-actions no-print' },
+          press(printNow ? 'Print again' : 'Print', () => window.print(), 'primary wide'),
+          press('Back to tables', () => open(tables), 'wide'))),
+    );
+    if (drawn && printNow) setTimeout(() => window.print(), 50); // after the ticket is on screen
   }
 
   function totals(bill) {
@@ -264,9 +305,11 @@ export default async function show(root) {
       fields: [{ name: 'reason', label: 'Reason', required: !empty }],
       action: 'Cancel bill',
       run: async (v) => {
-        const { approval } = await api.post(`/bills/${bill.id}/cancel`, { reason: v.reason });
+        const { approval, bill: after } = await api.post(`/bills/${bill.id}/cancel`, { reason: v.reason });
         sent(approval, 'Bill cancelled.');
-        await open(approval === 'pending' ? (bill.status === 'open' ? edit : receipt) : tables, bill.id);
+        // Stay on a cancelled bill if the kitchen still has to be told to stop.
+        if (approval === 'pending' || after.kitchen.unsent.length) await go(after);
+        else await open(tables);
       },
     });
   };
@@ -362,6 +405,7 @@ export default async function show(root) {
           ...bill.pending.map((p) => h('p', { class: 'notice' }, `Waiting for an owner: ${p.summary}`)),
           bill.cancel_reason ? h('p', { class: 'notice' }, `Cancelled: ${bill.cancel_reason}`) : null,
           press('Print receipt', () => window.print(), 'primary wide'),
+          ...kitchenButtons(bill),
           bill.due_paise > 0 ? press(`Collect ${money(bill.due_paise)} due`, () => open(payment, id), 'wide') : null,
           seated ? press('Table is free now', async () => {
             await api.post(`/bills/tables/${bill.table_id}/clear`);
