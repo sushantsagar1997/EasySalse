@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBillingService } from '../server/billing/service.js';
 
 const USER = { id: 1, name: 'Test owner', role: 'owner' };
-const migration = (name) => readFileSync(new URL(`../server/migrations/${name}.sql`, import.meta.url), 'utf8');
+const MIGRATIONS = new URL('../server/migrations/', import.meta.url);
+const migration = (name) => readFileSync(new URL(`${name}.sql`, MIGRATIONS), 'utf8');
+const otherBilling = readdirSync(MIGRATIONS).filter((file) => /^1\d\d_.+\.sql$/.test(file)).sort()
+  .map((file) => file.replace('.sql', '')).filter((name) => name !== '102_table_map_speed');
+
+/** Billing as it was before the speed update, so a test can add that update itself. */
 
 function setup() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(migration('100_billing'));
+  for (const name of otherBilling) db.exec(migration(name));
   db.exec(`INSERT INTO menu_categories (id, name) VALUES (1, 'Coffee');
     INSERT INTO menu_items (id, category_id, name, price_paise) VALUES (1, 1, 'Cappuccino', 18000);
     INSERT INTO cafe_tables (id, label) VALUES (1, 'T1'), (2, 'T2'), (3, 'T3'), (4, 'T4');`);
