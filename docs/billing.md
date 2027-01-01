@@ -43,6 +43,7 @@ the app. Billing adds to them and does not define its own.
 | `taxable_paise`, `cgst_paise`, `sgst_paise` | Tax, held separately |
 | `round_off_paise` | Rounding to the nearest rupee **[Guess]** |
 | `total_paise` | What the customer owes |
+| `paid_paise` | Sum of the bill's `payments`. The database updates it, so code never sets it |
 | `created_by`, `created_at` | Who opened it and when |
 | `completed_by`, `completed_at` | Who completed it and when |
 | `cancelled_by`, `cancelled_at`, `cancel_reason` | Filled when cancelled |

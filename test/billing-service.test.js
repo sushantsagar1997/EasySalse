@@ -8,10 +8,13 @@ import { createBillingService } from '../server/billing/service.js';
 const CASHIER = { id: 1, name: 'Test cashier', role: 'cashier' };
 const OWNER = { id: 2, name: 'Test owner', role: 'owner' };
 
+const migration = (name) => readFileSync(new URL(`../server/migrations/${name}.sql`, import.meta.url), 'utf8');
+
 function setup(overrides = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(readFileSync(new URL('../server/migrations/100_billing.sql', import.meta.url), 'utf8'));
+  db.exec(migration('100_billing'));
+  db.exec(migration('102_table_map_speed'));
   db.exec(`INSERT INTO menu_categories (id, name) VALUES (1, 'Coffee');
     INSERT INTO menu_items (id, category_id, name, price_paise) VALUES
       (1, 1, 'Cappuccino', 18000), (2, 1, 'Cold coffee', 21050);
