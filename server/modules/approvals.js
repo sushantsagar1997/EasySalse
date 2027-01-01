@@ -15,8 +15,8 @@ export default {
   settings: {
     cashier_discount_limit_percent: {
       label: 'Cashier discount limit (%)', type: 'number', shared: true,
-      default: 10, // GUESS: the requirements leave this open (section 12, point 3).
-      help: 'A cashier needs owner approval for a discount above this. 10% is a guess until an owner confirms it.',
+      default: 10, // Confirmed by the owner.
+      help: 'Cashiers and managers need owner approval for a discount above this.',
       check: (value) => {
         if (typeof value !== 'number' || !(value >= 0 && value <= 100)) throw badRequest('The limit must be between 0 and 100.');
         return value;
