@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seedDemo } from '../server/demo.js';
+import { createBusinessDay } from '../server/lib/business-day.js';
 import { startApp } from './helpers.js';
 
 async function startCafe(t) {
@@ -34,7 +35,7 @@ test('a cashier takes a bill from table to receipt', async (t) => {
   const receipt = ok(await cashier.get(`/bills/${done.id}/receipt`));
   assert.equal(receipt.cafe.name, 'Cafe Vanabella');
   assert.match(receipt.bill.bill_no, /^VB\/\d\d-\d\d\/000001$/);
-  assert.equal(receipt.bill.total_paise, 37800);
+  assert.equal(receipt.bill.total_paise, 36000);
   ok(await cashier.post(`/bills/tables/${table.id}/clear`));
   assert.equal(await status(), 'free');
   assert.equal(ok(await cashier.get('/bills')).bills.length, 1);
@@ -91,7 +92,7 @@ test('an owner cancels a paid bill at once and it is kept', async (t) => {
   const bill = await pay(await order());
   const { bill: after } = ok(await owner.post(`/bills/${bill.id}/cancel`, { reason: 'Billed twice' }));
   assert.equal(after.status, 'cancelled');
-  assert.equal(after.refunded_paise, 37800);
+  assert.equal(after.refunded_paise, 36000);
   assert.equal(ok(await owner.get('/bills')).bills[0].bill_no, bill.bill_no);
   const entry = db.prepare("SELECT * FROM history WHERE action = 'bill.cancel'").get();
   assert.equal(entry.reason, 'Billed twice');
@@ -112,12 +113,45 @@ test('menu prices change only through an owner', async (t) => {
 });
 
 test('the GST setting applies to bills opened after it changes', async (t) => {
-  const { owner, ok, order } = await startCafe(t);
+  const { owner, ok, order, pay } = await startCafe(t);
   assert.equal((await owner.put('/settings/gst_mode', { value: 'vat' })).status, 400);
   ok(await owner.put('/settings/gst_mode', { value: 'composition' }));
   const bill = await order();
   assert.equal(bill.total_paise, 36000);
   assert.equal(bill.tax_mode, 'composition');
+  await pay(bill);
+  ok(await owner.put('/settings/gst_mode', { value: 'exclusive' }));
+  assert.equal((await order()).total_paise, 37800);
+});
+
+test('no GST is charged until an owner turns it on', async (t) => {
+  const { order } = await startCafe(t);
+  const bill = await order();
+  assert.equal(bill.tax_mode, 'none');
+  assert.equal(bill.total_paise, bill.gross_paise);
+});
+
+test('a bill after midnight counts toward the evening before', async (t) => {
+  const { owner, ok, order, pay, db } = await startCafe(t);
+  const bill = await pay(await order());
+  const finishAt = (time) => db.prepare('UPDATE bills SET completed_at = ? WHERE id = ?').run(time, bill.id);
+  const on = async (day) => ok(await owner.get(`/bills?day=${day}`)).bills.length;
+  finishAt('2027-01-01T22:29:59.000Z'); // 3:59 AM on 2 January in India
+  assert.deepEqual([await on('2027-01-01'), await on('2027-01-02')], [1, 0]);
+  finishAt('2027-01-01T22:30:00.000Z'); // 4:00 AM
+  assert.deepEqual([await on('2027-01-01'), await on('2027-01-02')], [0, 1]);
+  ok(await owner.put('/settings/day_ends_hour', { value: '0' }));
+  finishAt('2027-01-01T18:30:00.000Z'); // midnight
+  assert.deepEqual([await on('2027-01-01'), await on('2027-01-02')], [0, 1]);
+  assert.equal((await owner.put('/settings/day_ends_hour', { value: '9' })).status, 400);
+});
+
+test('the business day of a time matches the range it falls in', () => {
+  const { day, range } = createBusinessDay({ get: () => '4' });
+  const [from, to] = range('2027-01-01');
+  assert.equal(day(from), '2027-01-01');
+  assert.equal(day(new Date(new Date(to) - 1)), '2027-01-01');
+  assert.equal(day(to), '2027-01-02');
 });
 
 test('billing needs a login', async (t) => {
