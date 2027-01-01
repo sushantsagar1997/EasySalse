@@ -44,11 +44,14 @@ Section 11 says expense edits need owner approval. Only owners can edit, so the 
 - **Day:** midnight to midnight, India time **[Guess]**. A cafe that closes after midnight would need a later cut-off.
 - **Gross sales:** item value of completed bills before discounts, without tax **[Guess]**.
 - **Net sales:** gross sales less discounts and refunds **[Guess]**.
-- **Cancelled bills:** left out of sales, bill count and footfall.
-- **Payment split:** money received by mode, less refunds in that mode. Due is shown separately and is not counted as received.
+- **Cancelled bills:** left out of sales, bill count and footfall. Refunds on a cancelled bill are not taken off net sales, because that bill was never counted in them.
+- **Payment split:** money received by mode on the day, less refunds paid in that mode on the day. Cancelled bills are included here, because their refunds cancel their payments.
+- **Due:** bill totals less payments, shown separately and never counted as received.
 - **Expenses:** sum for the day, by category and by payment mode.
 - **Event and workshop sales:** shown on their own line, never inside cafe sales.
 - **Overall result:** net cafe sales plus event sales, less expenses. Salary is not included, and the screen says so **[Guess]**.
+
+The bill, payment and refund columns come from the billing design, `docs/billing.md`, under "Reading sales from this model".
 
 ## Screens
 
