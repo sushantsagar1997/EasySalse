@@ -375,7 +375,6 @@ export function createBillingService({ db, history, settings, dayRange = indiaDa
   }
 
   const SUMMARY = `SELECT b.*, t.label AS table_label,
-    (SELECT COALESCE(SUM(amount_paise), 0) FROM payments WHERE bill_id = b.id) AS paid_paise,
     (SELECT COALESCE(SUM(amount_paise), 0) FROM refunds WHERE bill_id = b.id) AS refunded_paise
     FROM bills b LEFT JOIN cafe_tables t ON t.id = b.table_id`;
   const withDue = (b) => ({
@@ -391,8 +390,8 @@ export function createBillingService({ db, history, settings, dayRange = indiaDa
   }
 
   const openBills = () => db.prepare(`${SUMMARY} WHERE b.status = 'open' ORDER BY b.id`).all().map(withDue);
-  const dueBills = () => db.prepare(`${SUMMARY} WHERE b.status = 'completed' ORDER BY b.completed_at`)
-    .all().map(withDue).filter((b) => b.due_paise > 0);
+  const dueBills = () => db.prepare(`${SUMMARY} WHERE b.status = 'completed' AND b.paid_paise < b.total_paise
+    ORDER BY b.completed_at`).all().map(withDue);
 
   return {
     getBill, openBill, createBill, setItem, setDetails, needsDiscountApproval, applyDiscount, removeDiscount,
