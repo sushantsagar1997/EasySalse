@@ -46,3 +46,8 @@ export function expensesCsv(expenses) {
       label(PAYMENT_MODES, e.payment_mode), rupees(e.amount_paise)]),
   ]);
 }
+
+export function sendCsv(res, filename, csv) {
+  res.set('Content-Disposition', `attachment; filename="${filename}"`);
+  res.type('text/csv').send(csv);
+}

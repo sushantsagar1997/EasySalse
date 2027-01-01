@@ -1,6 +1,8 @@
 // Daily expenses. Like billing, every write expects the caller to have opened a transaction, so
 // a change and its history entry are saved together.
-import { indiaDate } from '../billing/calc.js';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { businessDay } from '../lib/time.js';
+import { date, integer, text } from '../lib/validate.js';
 
 export const CATEGORIES = [
   ['maintenance', 'Maintenance'],
@@ -20,90 +22,93 @@ export const PAYMENT_MODES = [
 
 const MAX_PAISE = 1e9; // Rs 1 crore, to catch typing mistakes.
 const FIELDS = ['business_date', 'category', 'description', 'amount_paise', 'payment_mode'];
-
-export class ExpenseError extends Error {
-  constructor(message, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
-const fail = (message, status) => { throw new ExpenseError(message, status); };
 const has = (list, code) => list.some((x) => x.code === code);
+const label = (list, code) => list.find((x) => x.code === code).label;
 const pick = (o) => Object.fromEntries(FIELDS.map((k) => [k, o[k]]));
+const rupees = (paise) => `Rs ${(paise / 100).toFixed(2)}`;
 
-export function checkDay(day) {
-  const date = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(`${day}T00:00:00Z`) : null;
-  if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
-    fail('Choose a valid date.');
+// What changed, in words, so an owner can decide without opening the expense.
+const SHOWN = {
+  business_date: ['date', (v) => v],
+  category: ['category', (v) => label(CATEGORIES, v)],
+  description: ['description', (v) => `"${v}"`],
+  amount_paise: ['amount', rupees],
+  payment_mode: ['payment mode', (v) => label(PAYMENT_MODES, v)],
+};
+
+export function createExpenseService({ db, history, now = Date.now }) {
+  function getExpense(id) {
+    const row = db.prepare('SELECT * FROM expenses WHERE id = ?').get(integer(id, 'Expense number'));
+    if (!row) throw notFound('Expense not found.');
+    return row;
   }
-  return day;
-}
-
-function text(value, name, max) {
-  const clean = typeof value === 'string' ? value.trim() : '';
-  if (!clean) fail(`${name} is required.`);
-  if (clean.length > max) fail(`${name} is too long.`);
-  return clean;
-}
-
-// log({ userId, action, expenseId, before, after, reason }) writes one history entry.
-export function createExpenseService({ db, log, now = () => new Date() }) {
-  const getExpense = (id) => db.prepare('SELECT * FROM expenses WHERE id = ?').get(id)
-    ?? fail('Expense not found.', 404);
 
   function clean(input) {
-    const business_date = checkDay(input.businessDate ?? indiaDate(now()));
-    if (business_date > indiaDate(now())) fail('The date cannot be in the future.');
-    if (!has(CATEGORIES, input.category)) fail('Choose a category.');
-    if (!has(PAYMENT_MODES, input.paymentMode)) fail('Choose a payment mode.');
+    const today = businessDay(now());
+    const business_date = date(input.businessDate ?? today, 'Date');
+    if (business_date > today) throw badRequest('The date cannot be in the future.');
+    if (!has(CATEGORIES, input.category)) throw badRequest('Choose a category.');
+    if (!has(PAYMENT_MODES, input.paymentMode)) throw badRequest('Choose a payment mode.');
     if (!Number.isInteger(input.amountPaise) || input.amountPaise < 1 || input.amountPaise > MAX_PAISE) {
-      fail('Enter an amount above zero and up to Rs 1,00,00,000.');
+      throw badRequest('Enter an amount above zero and up to Rs 1,00,00,000.');
     }
     return {
-      business_date, category: input.category, description: text(input.description, 'Description', 200),
+      business_date, category: input.category, description: text(input.description, 'Description'),
       amount_paise: input.amountPaise, payment_mode: input.paymentMode,
     };
   }
 
   // entryKey is made by the form. Sending the same form twice on weak Wi-Fi saves it once.
-  function addExpense(userId, input, { anyDate = false } = {}) {
-    const key = text(input.entryKey, 'Entry key', 80);
+  function addExpense(user, input) {
+    const key = text(input.entryKey, 'Entry key', { max: 80 });
     const existing = db.prepare('SELECT * FROM expenses WHERE entry_key = ?').get(key);
     if (existing) {
-      if (existing.created_by !== userId) fail('This entry was already used. Please start again.', 409);
+      if (existing.created_by !== user.id) throw conflict('This entry was already used. Please start again.');
       return existing;
     }
     const e = clean(input);
-    if (!anyDate && e.business_date !== indiaDate(now())) {
-      fail('Only an owner can add an expense for an earlier day.', 403);
+    if (user.role !== 'owner' && e.business_date !== businessDay(now())) {
+      throw forbidden('Only an owner can add an expense for an earlier day.');
     }
     const id = Number(db.prepare(`INSERT INTO expenses (business_date, category, description,
       amount_paise, payment_mode, entry_key, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(...FIELDS.map((k) => e[k]), key, userId, now().toISOString()).lastInsertRowid);
-    log({ userId, action: 'expense.create', expenseId: id, after: e });
+      .run(...FIELDS.map((k) => e[k]), key, user.id, new Date(now()).toISOString()).lastInsertRowid);
+    history.record({
+      user, action: 'expense.create', entityType: 'expense', entityId: id, after: e,
+      summary: `Added expense ${rupees(e.amount_paise)}: ${e.description}`,
+    });
     return getExpense(id);
   }
 
-  // The caller checks that userId is an owner.
-  function editExpense(userId, id, input) {
+  // Checks an edit without saving it. Used when it is asked for, and again when it is applied.
+  function checkEdit(id, input) {
     const before = getExpense(id);
-    const reason = text(input.reason, 'Reason', 200);
     if (input.version !== before.version) {
-      fail('This expense was changed on another device. Please check it and try again.', 409);
+      throw conflict('This expense was changed on another device. Please check it and try again.');
     }
     const after = clean({ ...input, businessDate: input.businessDate ?? before.business_date });
-    if (FIELDS.every((k) => after[k] === before[k])) fail('Nothing was changed.');
+    const changes = FIELDS.filter((k) => after[k] !== before[k])
+      .map((k) => `${SHOWN[k][0]} ${SHOWN[k][1](before[k])} to ${SHOWN[k][1](after[k])}`);
+    if (!changes.length) throw badRequest('Nothing was changed.');
+    return { before: pick(before), after, summary: `Change expense ${id}: ${changes.join(', ')}` };
+  }
+
+  // Called only through approvals, so an owner has agreed and a reason is recorded.
+  function applyEdit(owner, id, input, reason) {
+    const { before, after, summary } = checkEdit(id, input);
     db.prepare(`UPDATE expenses SET business_date = ?, category = ?, description = ?,
       amount_paise = ?, payment_mode = ?, updated_by = ?, updated_at = ?, version = version + 1
-      WHERE id = ?`).run(...FIELDS.map((k) => after[k]), userId, now().toISOString(), id);
-    log({ userId, action: 'expense.edit', expenseId: id, before: pick(before), after, reason });
+      WHERE id = ?`).run(...FIELDS.map((k) => after[k]), owner.id, new Date(now()).toISOString(), id);
+    history.record({
+      user: owner, action: 'expense.edit', entityType: 'expense', entityId: id, summary, before, after, reason,
+    });
     return getExpense(id);
   }
 
-  const expensesOn = (day) => db.prepare('SELECT * FROM expenses WHERE business_date = ? ORDER BY id DESC')
-    .all(checkDay(day));
+  const expensesOn = (day) => db.prepare(`SELECT e.*, u.name AS created_by_name FROM expenses e
+    JOIN users u ON u.id = e.created_by WHERE business_date = ? ORDER BY e.id DESC`).all(date(day, 'Date'));
 
-  return { getExpense, addExpense, editExpense, expensesOn };
+  return { getExpense, addExpense, checkEdit, applyEdit, expensesOn };
 }
 
 export function expenseTotals(expenses) {

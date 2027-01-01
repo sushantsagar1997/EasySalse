@@ -8,9 +8,9 @@ CREATE TABLE expenses (
   amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
   payment_mode TEXT NOT NULL CHECK (payment_mode IN ('cash', 'upi', 'card', 'kraken_habitat')),
   entry_key TEXT NOT NULL UNIQUE,
-  created_by INTEGER NOT NULL,
+  created_by INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL,
-  updated_by INTEGER,
+  updated_by INTEGER REFERENCES users(id),
   updated_at TEXT,
   version INTEGER NOT NULL DEFAULT 1
 ) STRICT;

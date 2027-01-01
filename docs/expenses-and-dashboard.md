@@ -17,10 +17,10 @@ This design adds only the expenses table. It does not define bills, payments, us
 | --- | --- | --- | --- |
 | Add an expense | Yes | Yes **[Guess]** | Yes |
 | See the day's expense list and totals | Yes | Yes **[Guess]** | Yes |
-| Edit an expense, with a reason | No | No | Yes |
+| Change an expense, with a reason | Asks an owner | Asks an owner | Yes, at once |
 | Open the dashboard and export CSV | No | No | Yes |
 
-Section 11 says expense edits need owner approval. Only owners can edit, so the owner's own edit counts as the approval **[Guess]**. Expenses have no delete action, because the requirements do not describe one.
+Section 11 says expense edits need owner approval. A change by a cashier or manager waits for an owner and alters nothing until it is approved. An owner's own change is saved at once. Expenses have no delete action, because the requirements do not describe one.
 
 ## Expense data
 

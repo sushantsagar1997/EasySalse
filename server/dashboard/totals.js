@@ -1,6 +1,7 @@
 // The owner's figures for one India-time day. Reads billing's tables as docs/billing.md describes.
 import { indiaDayRange } from '../billing/calc.js';
-import { checkDay, expenseTotals } from '../expenses/service.js';
+import { date } from '../lib/validate.js';
+import { expenseTotals } from '../expenses/service.js';
 
 const sum = (rows, key) => rows.reduce((s, r) => s + r[key], 0);
 
@@ -17,7 +18,7 @@ function linesWithoutTax(bill, lines) {
 }
 
 export function dayTotals(db, day) {
-  const [from, to] = indiaDayRange(checkDay(day));
+  const [from, to] = indiaDayRange(date(day, 'Date'));
   const bills = db.prepare(`SELECT * FROM bills WHERE status = 'completed'
     AND completed_at >= ? AND completed_at < ? ORDER BY id`).all(from, to);
   const linesFor = db.prepare('SELECT * FROM bill_items WHERE bill_id = ? ORDER BY id');
