@@ -59,6 +59,12 @@ change never alters an old bill.
 **refunds**: `id`, `bill_id`, `method_code`, `amount_paise`, `tax_paise`, `reason`,
 `requested_by`, `approved_by`, `refunded_at`.
 
+**kitchen_tickets**: `id`, `bill_id`, `business_day`, `ticket_no`, `created_by`, `created_at`. Numbers
+restart at 1 each business day.
+
+**kitchen_ticket_items**: `id`, `ticket_id`, `menu_item_id`, `item_name`, `quantity`. A quantity below
+zero tells the kitchen to stop making it.
+
 **bill_number_series**: `financial_year`, `last_number`.
 
 ## Rules
@@ -88,6 +94,10 @@ approval and a reason. A bill is never deleted. A completed bill keeps its numbe
 already received is recorded as refunds in the same step.
 
 **Refunds** always need owner approval and a reason, and cannot exceed what was received.
+
+**Kitchen tickets (KOT)** carry no prices. Each one holds only what changed since the last, under
+ADD or CANCEL, so the kitchen never makes an item twice. An order can be sent before or after
+payment. Cancelling an unpaid bill leaves a CANCEL ticket to print.
 
 **Bill numbers** run in order, restart each financial year (1 April) and look like
 `VB/26-27/000123`. That is 15 characters; GST rules allow at most 16.
@@ -125,8 +135,8 @@ Card is included because the owner confirmed it, although section 3 does not lis
    minus buttons. Guests, customer and discount are under the items. Pay stays visible.
 3. **Payment.** One tap for the full amount in any method, or several amounts for a split.
    The remaining amount is always shown, with "Leave the rest as Due".
-4. **Receipt.** Shown on screen and printed through the browser on 80 mm
-   **[Guess]** or 58 mm paper, chosen in Settings. Works with any printer the device can use.
+4. **Receipt.** Shown on screen and printed through the browser on 58 mm
+   or 80 mm paper, chosen in Settings. Works with any printer the device can use.
 5. **Bills.** One day's bills, including cancelled ones, with reprint, refund and cancel.
 6. **Menu and tables.** Owners add and hide items and tables. Price changes need an owner.
 
@@ -137,6 +147,6 @@ the dashboard. Expenses, attendance and the chat helper are separate pieces of w
 
 ## To confirm with the owner before real use
 
-1. Paper width of the thermal printer, and a test print on it
+1. A test print of a receipt and a kitchen ticket on the real printer
 2. Receipt layout
 3. Real menu, prices and tables
