@@ -69,6 +69,9 @@ change never alters an old bill.
 | Green, completed | Its last bill is completed and the table has not been cleared |
 | Grey, free | Anything else |
 
+**Payments** are recorded when the bill is completed, or later against an amount due. An open
+bill therefore never holds money.
+
 **Due is not a payment.** The amount due is `total_paise` less payments. A bill completed with
 Due stays completed and shows on the Due list until later payments cover it. Completing with
 Due needs a customer name and phone number **[Guess]**. Part payment is one payment now with
@@ -105,6 +108,8 @@ Card is included because the dashboard reports it, although section 3 does not l
 - Gross is `gross_paise`, less contained tax when `tax_mode = 'inclusive'`. Net before refunds
   is `taxable_paise`.
 - Refund value without tax is `amount_paise - tax_paise`, on the day of `refunded_at`.
+- Leave out refunds on cancelled bills when working out net sales, because those bills are
+  already excluded.
 - Money received by mode: `payments` by `received_at`, less `refunds` by `refunded_at`. Include
   cancelled bills here, because their payments and refunds cancel out.
 - Footfall: sum of `guest_count`. Bills without one count as zero.
