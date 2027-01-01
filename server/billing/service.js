@@ -83,6 +83,11 @@ export function createBillingService({ db, history, settings, dayRange = indiaDa
     if (share > Math.max(settings().discountLimitBp, bill.discount_approved_bp)) {
       fail('The discount is now above the allowed limit for this bill. Remove it or ask an owner.', 409);
     }
+    // A percent discount grows with the bill, so an owner's approval stops at the size they approved.
+    if (share > settings().discountLimitBp && bill.discount_type === 'percent'
+      && bill.gross_paise > bill.discount_approved_gross_paise) {
+      fail('The discount was approved for a smaller bill. Remove it, add the items, then ask an owner again.', 409);
+    }
   }
 
   function needsDiscountApproval(id, { type, value }) {
@@ -177,7 +182,8 @@ export function createBillingService({ db, history, settings, dayRange = indiaDa
     }
     const share = discountBp({ discountType: type, discountValue: value, gross: bill.gross_paise });
     db.prepare(`UPDATE bills SET discount_type = ?, discount_value = ?, discount_reason = ?,
-      discount_approved_bp = ? WHERE id = ?`).run(type, value, why, approved ? share : 0, id);
+      discount_approved_bp = ?, discount_approved_gross_paise = ? WHERE id = ?`)
+      .run(type, value, why, approved ? share : 0, approved ? bill.gross_paise : 0, id);
     recalculate(row(id));
     const after = row(id);
     log({
@@ -190,7 +196,7 @@ export function createBillingService({ db, history, settings, dayRange = indiaDa
   function removeDiscount(user, id, { version }) {
     const bill = openBill(id, version);
     db.prepare(`UPDATE bills SET discount_type = NULL, discount_value = 0, discount_reason = NULL,
-      discount_approved_bp = 0 WHERE id = ?`).run(id);
+      discount_approved_bp = 0, discount_approved_gross_paise = 0 WHERE id = ?`).run(id);
     recalculate(row(id));
     log({
       user, action: 'bill.discount', summary: `${named(id)}: discount removed`, billId: id,
@@ -318,10 +324,13 @@ export function createBillingService({ db, history, settings, dayRange = indiaDa
     return getBill(id);
   }
 
+  // Food may have been made and served, even if every item was taken off the bill afterwards.
+  const sentToKitchen = (id) => !!db.prepare('SELECT 1 FROM kitchen_tickets WHERE bill_id = ?').get(id);
+
   const cancelNeedsApproval = (id) => {
     const bill = getBill(id);
     if (bill.status === 'cancelled') fail('This bill is already cancelled.', 409);
-    return bill.status === 'completed' || bill.items.length > 0;
+    return bill.status === 'completed' || bill.items.length > 0 || sentToKitchen(id);
   };
 
   function cancelBill({ requestedBy, approvedBy = null }, id, { reason }) {
@@ -401,7 +410,8 @@ export function createBillingService({ db, history, settings, dayRange = indiaDa
   };
 }
 
-const DISCOUNT = ['discount_type', 'discount_value', 'discount_paise', 'discount_approved_bp'];
+const DISCOUNT = ['discount_type', 'discount_value', 'discount_paise', 'discount_approved_bp',
+  'discount_approved_gross_paise'];
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
 
 function cleanPhone(value) {
